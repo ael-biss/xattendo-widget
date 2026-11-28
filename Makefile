@@ -10,7 +10,7 @@ AUTOSTART_DIR  := $(HOME)/.config/autostart
 AUTOSTART_FILE := $(AUTOSTART_DIR)/xattendo-desktop-widget.desktop
 BUNDLE         := dist/xattendo-widget.pyz
 
-.PHONY: all build install uninstall run stop autostart disable-autostart check test sim-active sim-locked sim-done sim-unlinked sim-update help
+.PHONY: all build install uninstall run stop autostart disable-autostart check test clear-cookies test-nobrowser sim-active sim-locked sim-done sim-unlinked sim-update help
 
 all: run
 
@@ -62,6 +62,27 @@ check:
 test: check
 	@python3 -m unittest discover -s tests -v
 
+clear-cookies:
+	@was_bin=0; was_src=0; \
+	if pgrep -f "\.local/bin/[x]attendo-widget" >/dev/null 2>&1; then was_bin=1; fi; \
+	if pgrep -f "xattendo-widget/[r]un\.py" >/dev/null 2>&1; then was_src=1; fi; \
+	pkill -f "xattendo-widget/[r]un\.py" 2>/dev/null || true; \
+	pkill -f "\.local/bin/[x]attendo-widget" 2>/dev/null || true; \
+	sleep 0.3; \
+	python3 -c "import json, os; from xattendo_widget.constants import CONFIG_FILE; from xattendo_widget.services.browser_cookies import clear_embedded_web_cookies; clear_embedded_web_cookies(); p = CONFIG_FILE; data = json.load(open(p, 'r', encoding='utf-8')) if os.path.exists(p) else {}; [data.__setitem__(k, '') for k in ('attendoToken', 'intraCookie', 'cachedPeriodStart', 'cachedPeriodEnd') if k in data]; (open(p, 'w', encoding='utf-8').write(json.dumps(data, indent=2, ensure_ascii=False)), os.chmod(p, 0o600)) if os.path.exists(p) else None"; \
+	if [ $$was_bin -eq 1 ] && [ -x "$(INSTALL_BIN)" ]; then \
+		nohup "$(INSTALL_BIN)" >/dev/null 2>&1 </dev/null & \
+		echo "✔ Cleared embedded cookies & tokens and restarted installed widget to sync."; \
+	elif [ $$was_src -eq 1 ]; then \
+		nohup python3 "$(CURDIR)/run.py" >/dev/null 2>&1 </dev/null & \
+		echo "✔ Cleared embedded cookies & tokens and restarted dev widget to sync."; \
+	else \
+		echo "✔ Cleared embedded cookies & saved tokens."; \
+	fi
+
+test-nobrowser:
+	@python3 -c "from unittest.mock import patch; from xattendo_widget.services.config_service import ConfigService; from xattendo_widget.services.account_linker import AccountLinker; cfg = ConfigService().config; s = patch('xattendo_widget.services.browser_cookies._firefox_profiles', return_value=[]); c = patch('xattendo_widget.services.browser_cookies._chromium_cookie_files', return_value=[]); s.start(); c.start(); st = AccountLinker().sync_sync(browser_pref='auto', intra_login=cfg.intra_login, attendo_token=cfg.attendo_token, intra_cookie=cfg.intra_cookie); c.stop(); s.stop(); print(f'attendo_linked={st.attendo_linked} attendo_error={st.attendo_error!r}'); print(f'intra_linked={st.intra_linked} intra_error={st.intra_error!r}'); print(f'login={st.login!r} intra_today_seconds={st.intra_today_seconds}')"
+
 sim-active:
 	@pkill -f "xattendo-widget/[r]un.py" 2>/dev/null || true
 	@nohup python3 "$(CURDIR)/run.py" --simulate active >/dev/null 2>&1 </dev/null &
@@ -95,6 +116,8 @@ help:
 	@echo "  make run               - Run directly from source (dev mode)"
 	@echo "  make stop              - Stop the running widget"
 	@echo "  make test              - Run automated unit tests"
+	@echo "  make clear-cookies     - Clear saved tokens + built-in WebKit cookies & restart sync"
+	@echo "  make test-nobrowser    - Test live Attendo & 42 Intra sync with external browsers disabled"
 	@echo "  make sim-active        - Live test: active session + linked Intra & Attendo"
 	@echo "  make sim-locked        - Live test: locked workstation (amber)"
 	@echo "  make sim-done          - Live test: period target reached (green)"

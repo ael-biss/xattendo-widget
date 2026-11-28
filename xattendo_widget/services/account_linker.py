@@ -11,13 +11,18 @@ import threading
 import time
 from typing import Callable, Dict, Iterable, List, Optional, Tuple
 import urllib.error
-from urllib.parse import quote
+from urllib.parse import quote, urlparse
 import urllib.request
 
 from xattendo_widget.constants import ATTENDO_PROFILE_URL
 from xattendo_widget.core.calculator import campus_now, campus_today, resolve_period_bounds
 from xattendo_widget.models import AttendanceDay, AttendancePeriod, LinkedAccountsState
-from xattendo_widget.services.browser_cookies import read_attendo_tokens, read_intra_cookie_jars
+from xattendo_widget.services.browser_cookies import (
+    read_attendo_tokens,
+    read_embedded_attendo_tokens,
+    read_embedded_intra_cookie_jar,
+    read_intra_cookie_jars,
+)
 
 INTRA_HOST = 'translate.intra.42.fr'
 INTRA_ORIGIN = 'https://profile.intra.42.fr'
@@ -240,6 +245,38 @@ def format_cookie_header(pairs: Iterable[Tuple[str, str]]) -> str:
     return '; '.join(f'{k}={v}' for k, v in ordered.items())
 
 
+def is_signed_in_intra_uri(uri: str) -> bool:
+    """Return True when URI is a signed-in 42 Intra app page (including profile-v3)."""
+    parsed = urlparse(uri or '')
+    if parsed.scheme != 'https':
+        return False
+    host = (parsed.hostname or '').lower()
+    if not (host == 'intra.42.fr' or host.endswith('.intra.42.fr')):
+        return False
+    if host in ('signin.intra.42.fr', 'api.intra.42.fr'):
+        return False
+    path = parsed.path or '/'
+    if path.startswith('/users/sign_in') or path.startswith('/users/auth/'):
+        return False
+    return True
+
+
+def is_attendo_login_uri(uri: str) -> bool:
+    """Return True when URI is Attendo's unauthenticated login page."""
+    parsed = urlparse(uri or '')
+    host = (parsed.hostname or '').lower()
+    path = parsed.path or '/'
+    return host == 'attendo.1337.ma' and path.startswith('/students/login')
+
+
+def has_intra_session_cookie(pairs: Iterable[Tuple[str, str]]) -> bool:
+    """Return True when cookie pairs contain a non-empty 42 Intra session cookie."""
+    return any(
+        str(k or '').strip() == '_intra_42_session_production' and str(v or '').strip()
+        for k, v in pairs
+    )
+
+
 def parse_intra_locations_json(payload: dict) -> Dict[str, float]:
     """Parse 42 Intra locations_stats.json into {YYYY-MM-DD: seconds}."""
     if not isinstance(payload, dict):
@@ -266,6 +303,10 @@ def _collect_attendo_cookie_headers(manual_token: str, browser_pref: str) -> Lis
     env_token = os.environ.get('ATTENDO_TOKEN', '').strip()
     if env_token:
         h = f'student_token={env_token}'
+        if h not in headers:
+            headers.append(h)
+    for tok in read_embedded_attendo_tokens():
+        h = f'student_token={tok}'
         if h not in headers:
             headers.append(h)
     for tok in read_attendo_tokens(browser_pref):
@@ -325,6 +366,7 @@ def _fetch_intra(
         'Referer': f'{INTRA_ORIGIN}/',
         'User-Agent': USER_AGENT,
     }
+    last_err: Optional[str] = None
 
     if manual_cookie.strip():
         req = urllib.request.Request(url, headers={**common_headers, 'Cookie': manual_cookie.strip()})
@@ -333,12 +375,25 @@ def _fetch_intra(
             with opener.open(req, timeout=10) as resp:
                 payload = json.loads(resp.read(2 * 1024 * 1024 + 1))
             return (parse_intra_locations_json(payload), None)
-        except Exception:
+        except PermissionError:
+            last_err = '42 Intra session expired.'
+        except urllib.error.HTTPError as exc:
+            if exc.code in (401, 403):
+                last_err = '42 Intra session expired.'
+            else:
+                last_err = f'42 Intra HTTP {exc.code}'
+        except (urllib.error.URLError, OSError):
+            last_err = '42 Intra unreachable'
+        except (json.JSONDecodeError, ValueError):
             pass
 
-    jars = read_intra_cookie_jars(browser_pref)
+    jars = []
+    embedded_jar = read_embedded_intra_cookie_jar()
+    if embedded_jar is not None:
+        jars.append(embedded_jar)
+    jars.extend(read_intra_cookie_jars(browser_pref))
     if not jars:
-        return (None, 'Sign in to 42 Intra in your browser.')
+        return (None, last_err or 'Sign in to 42 Intra in your browser.')
 
     for jar in jars:
         req = urllib.request.Request(url, headers=common_headers)
@@ -348,15 +403,20 @@ def _fetch_intra(
                 payload = json.loads(resp.read(2 * 1024 * 1024 + 1))
             return (parse_intra_locations_json(payload), None)
         except PermissionError:
+            last_err = '42 Intra session expired.'
             continue
         except urllib.error.HTTPError as exc:
             if exc.code in (401, 403):
+                last_err = '42 Intra session expired.'
                 continue
             return (None, f'42 Intra HTTP {exc.code}')
-        except (urllib.error.URLError, OSError, json.JSONDecodeError, ValueError):
+        except (urllib.error.URLError, OSError):
+            last_err = '42 Intra unreachable'
+            continue
+        except (json.JSONDecodeError, ValueError):
             continue
 
-    return (None, 'Sign in to 42 Intra in your browser.')
+    return (None, last_err or 'Sign in to 42 Intra in your browser.')
 
 
 class AccountLinker:

@@ -82,6 +82,7 @@ class PillWindow(Gtk.Window):
         self._notified_update_ver: str = ''
         self._hidden_by_env = False
         self._syncing = False
+        self._sync_gen: int = 0
 
         self.local_snapshot: Optional[LocalTrackerSnapshot] = None
         self.linked_state: Optional[LinkedAccountsState] = initial_linked
@@ -190,6 +191,7 @@ class PillWindow(Gtk.Window):
             on_open_web_login=self.web_login_win.open_login,
             is_child_modal_open=self.web_login_win.get_visible,
             on_open_guide=lambda: self.onboarding_win.open_guide(0),
+            on_clear_cookies_and_sync=self.clear_cookies_and_sync,
         )
         self.history_win = HistoryWindow(
             config_service=self.config_service,
@@ -303,8 +305,17 @@ class PillWindow(Gtk.Window):
 
     def _on_web_credentials_captured(self, _attendo_token: str, _intra_cookie: str) -> None:
         self.settings_win.sync_captured_credentials()
-        self._syncing = False
-        self.sync_accounts()
+        self.sync_accounts(force=True)
+
+    def clear_cookies_and_sync(self) -> None:
+        cfg = self.config_service.config
+        cfg.attendo_token = ''
+        cfg.intra_cookie = ''
+        cfg.cached_period_start = ''
+        cfg.cached_period_end = ''
+        self.config_service.save(notify=False)
+        self.settings_win.sync_captured_credentials()
+        self.web_login_win.clear_cookies(on_done=lambda: self.sync_accounts(force=True))
 
     def _schedule_account_sync(self) -> None:
         if self._sync_source_id is not None:
@@ -333,14 +344,16 @@ class PillWindow(Gtk.Window):
             cached_period_end=cfg.cached_period_end,
         )
 
-    def sync_accounts(self) -> None:
-        if self.simulate or self._syncing:
+    def sync_accounts(self, force: bool = False) -> None:
+        if self.simulate or (self._syncing and not force):
             return
         self._syncing = True
+        self._sync_gen += 1
+        gen = self._sync_gen
         cfg = self.config_service.config
 
         def on_done(state: LinkedAccountsState) -> None:
-            GLib.idle_add(self._on_accounts_synced, state)
+            GLib.idle_add(self._on_accounts_synced, state, gen)
 
         self.account_linker.sync_async(
             browser_pref=cfg.browser_preference,
@@ -353,7 +366,9 @@ class PillWindow(Gtk.Window):
             cached_period_end=cfg.cached_period_end,
         )
 
-    def _on_accounts_synced(self, state: LinkedAccountsState) -> bool:
+    def _on_accounts_synced(self, state: LinkedAccountsState, gen: Optional[int] = None) -> bool:
+        if gen is not None and gen != self._sync_gen:
+            return False
         self._syncing = False
         self.linked_state = state
         if state.attendo_linked and state.current_period is not None:

@@ -14,6 +14,10 @@ from typing import Iterable, List, Optional, Tuple
 from cryptography.hazmat.primitives import padding
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 
+from xattendo_widget.constants import DATA_DIR
+
+EMBEDDED_WEB_COOKIE_DB = Path(DATA_DIR) / 'web_cookies.sqlite'
+
 
 def _firefox_profiles() -> List[Path]:
     home = Path.home()
@@ -200,55 +204,63 @@ def _query_sqlite_readonly(db_path: Path, query_fn):
 
 def _browser_order(browser_pref: str) -> Tuple[str, ...]:
     pref = (browser_pref or 'auto').strip().lower()
+    if pref == 'none':
+        return ()
     if pref in ('brave', 'firefox', 'chrome', 'chromium', 'vivaldi', 'opera', 'edge'):
         return (pref,)
     return ('brave', 'firefox', 'chrome', 'chromium', 'vivaldi', 'opera', 'edge')
 
 
-def _read_firefox_cookies(domain_suffixes: Iterable[str]) -> List[Cookie]:
+def _read_moz_cookies_file(db_path: Path, domain_suffixes: Iterable[str]) -> List[Cookie]:
+    if not db_path.is_file():
+        return []
     now = int(time.time())
+    suffixes = tuple(domain_suffixes)
+
+    def _q(conn: sqlite3.Connection):
+        return conn.execute(
+            'SELECT host, path, isSecure, expiry, name, value FROM moz_cookies'
+        ).fetchall()
+
+    rows = _query_sqlite_readonly(db_path, _q)
+    if not rows:
+        return []
+    found: List[Cookie] = []
+    for host, path, is_sec, expiry, name, value in rows:
+        clean_host = str(host or '').lstrip('.')
+        if not any(clean_host == s or clean_host.endswith('.' + s) for s in suffixes):
+            continue
+        exp = int(expiry) if expiry else None
+        if exp is not None and exp <= now:
+            continue
+        found.append(
+            Cookie(
+                version=0,
+                name=str(name),
+                value=str(value or ''),
+                port=None,
+                port_specified=False,
+                domain=str(host),
+                domain_specified=str(host).startswith('.'),
+                domain_initial_dot=str(host).startswith('.'),
+                path=str(path or '/'),
+                path_specified=True,
+                secure=bool(is_sec),
+                expires=exp,
+                discard=exp is None,
+                comment=None,
+                comment_url=None,
+                rest={},
+            )
+        )
+    return found
+
+
+def _read_firefox_cookies(domain_suffixes: Iterable[str]) -> List[Cookie]:
     suffixes = tuple(domain_suffixes)
     found: List[Cookie] = []
     for profile in _firefox_profiles():
-        db_path = profile / 'cookies.sqlite'
-        if not db_path.is_file():
-            continue
-
-        def _q(conn: sqlite3.Connection):
-            return conn.execute(
-                'SELECT host, path, isSecure, expiry, name, value FROM moz_cookies'
-            ).fetchall()
-
-        rows = _query_sqlite_readonly(db_path, _q)
-        if not rows:
-            continue
-        for host, path, is_sec, expiry, name, value in rows:
-            clean_host = str(host or '').lstrip('.')
-            if not any(clean_host == s or clean_host.endswith('.' + s) for s in suffixes):
-                continue
-            exp = int(expiry) if expiry else None
-            if exp is not None and exp <= now:
-                continue
-            found.append(
-                Cookie(
-                    version=0,
-                    name=str(name),
-                    value=str(value or ''),
-                    port=None,
-                    port_specified=False,
-                    domain=str(host),
-                    domain_specified=str(host).startswith('.'),
-                    domain_initial_dot=str(host).startswith('.'),
-                    path=str(path or '/'),
-                    path_specified=True,
-                    secure=bool(is_sec),
-                    expires=exp,
-                    discard=exp is None,
-                    comment=None,
-                    comment_url=None,
-                    rest={},
-                )
-            )
+        found.extend(_read_moz_cookies_file(profile / 'cookies.sqlite', suffixes))
     return found
 
 
@@ -368,3 +380,61 @@ def read_intra_cookie_jars(browser_pref: str = 'auto') -> List[CookieJar]:
                 if len(jar):
                     jars.append(jar)
     return jars
+
+
+def read_embedded_attendo_tokens(db_path: Optional[Path] = None) -> List[str]:
+    """Return unexpired Attendo student_token values from the built-in WebKit cookie DB."""
+    cookies = _read_moz_cookies_file(db_path or EMBEDDED_WEB_COOKIE_DB, ('attendo.1337.ma',))
+    tokens: List[str] = []
+    for c in sorted(cookies, key=lambda x: x.expires or float('inf'), reverse=True):
+        if c.name == 'student_token' and c.value and c.value not in tokens:
+            tokens.append(c.value)
+    return tokens
+
+
+def read_embedded_intra_cookie_jar(db_path: Optional[Path] = None) -> Optional[CookieJar]:
+    """Return a CookieJar of unexpired 42.fr cookies from the built-in WebKit cookie DB."""
+    cookies = _read_moz_cookies_file(db_path or EMBEDDED_WEB_COOKIE_DB, ('42.fr',))
+    if not cookies:
+        return None
+    jar = CookieJar()
+    for c in cookies:
+        jar.set_cookie(c)
+    return jar if len(jar) else None
+
+
+def clear_embedded_web_cookies(db_path: Optional[Path] = None) -> None:
+    """Delete the built-in WebKit cookie DB (and sidecar caches when using the default DATA_DIR)."""
+    target_db = db_path or EMBEDDED_WEB_COOKIE_DB
+    for p in (
+        target_db,
+        target_db.with_name(f'{target_db.name}-wal'),
+        target_db.with_name(f'{target_db.name}-shm'),
+    ):
+        try:
+            p.unlink()
+        except OSError:
+            pass
+
+    if db_path is not None:
+        return
+
+    data_root = Path(DATA_DIR)
+    for rel_file in (
+        'hsts-storage.sqlite',
+        'hsts-storage.sqlite-wal',
+        'hsts-storage.sqlite-shm',
+    ):
+        try:
+            (data_root / rel_file).unlink()
+        except OSError:
+            pass
+
+    for folder in (
+        data_root / 'localstorage',
+        data_root / 'storage',
+        Path.home() / '.cache/xattendo-widget/WebKitCache',
+        Path.home() / '.cache/xattendo-widget/CacheStorage',
+    ):
+        if folder.exists():
+            shutil.rmtree(folder, ignore_errors=True)

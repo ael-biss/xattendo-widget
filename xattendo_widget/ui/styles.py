@@ -770,6 +770,81 @@ switch slider {
     color: #fca5a5;
 }
 
+.xattendo-account-row {
+    padding: 5px 2px;
+}
+
+.xattendo-account-dot {
+    font-size: 11px;
+    color: #64748b;
+}
+
+.xattendo-account-dot.linked {
+    color: #3fb950;
+}
+
+.xattendo-account-state {
+    font-size: 11px;
+    font-weight: 600;
+    color: #8b97a8;
+}
+
+.xattendo-account-state.linked {
+    color: #3fb950;
+}
+
+.xattendo-btn-sync {
+    background-image: none;
+    background-color: #f0f6fc;
+    color: #090c10;
+    border: 1px solid #f0f6fc;
+    border-radius: 9px;
+    padding: 7px 12px;
+    font-size: 12px;
+    font-weight: 700;
+    box-shadow: none;
+}
+
+.xattendo-btn-sync:hover {
+    background-color: #ffffff;
+    border-color: #ffffff;
+}
+
+.xattendo-btn-danger-text {
+    color: #f87171;
+}
+
+.xattendo-expander-btn {
+    background-image: none;
+    background-color: transparent;
+    color: #8b97a8;
+    border: none;
+    border-radius: 6px;
+    padding: 4px 2px;
+    font-size: 11.5px;
+    font-weight: 600;
+    box-shadow: none;
+}
+
+.xattendo-expander-btn:hover {
+    color: #f0f6fc;
+}
+
+combobox button {
+    background-image: none;
+    background-color: #0d1218;
+    color: #f0f6fc;
+    border: 1px solid #2b384a;
+    border-radius: 8px;
+    padding: 4px 10px;
+    font-size: 12px;
+    box-shadow: none;
+}
+
+combobox button:hover {
+    border-color: #38bdf8;
+}
+
 .xattendo-btn-pinned {
     background-color: #102a3c;
     border-color: #38bdf8;

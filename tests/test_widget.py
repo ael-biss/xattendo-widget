@@ -9,6 +9,7 @@ import sqlite3
 import tempfile
 import time
 import unittest
+from unittest.mock import patch
 
 from cryptography.hazmat.primitives import padding
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
@@ -36,7 +37,11 @@ from xattendo_widget.core.calculator import (
 from xattendo_widget.i18n import STRINGS, format_date, format_short_date, is_rtl, normalize_lang, tr
 from xattendo_widget.models import AttendanceDay, AttendancePeriod, LinkedAccountsState, UserConfig
 from xattendo_widget.services.account_linker import (
+    AccountLinker,
     format_cookie_header,
+    has_intra_session_cookie,
+    is_attendo_login_uri,
+    is_signed_in_intra_uri,
     parse_attendo_profile_html,
     parse_intra_locations_json,
 )
@@ -45,7 +50,12 @@ from xattendo_widget.services.browser_cookies import (
     _chromium_cookie_files,
     _derive_chromium_key,
     _read_chromium_db_version,
+    clear_embedded_web_cookies,
     decrypt_chromium_value,
+    read_attendo_tokens,
+    read_embedded_attendo_tokens,
+    read_embedded_intra_cookie_jar,
+    read_intra_cookie_jars,
 )
 from xattendo_widget.services.session_tracker import (
     SessionTracker,
@@ -184,6 +194,26 @@ class TestXattendoWidget(unittest.TestCase):
                     pill.settings_win.open_window(pill.linked_state)
                     self.assertTrue(pill.settings_win.get_visible())
                     self.assertEqual(set(pill.settings_win._period_day_buttons.keys()), {None, 0, 1, 2, 3, 4, 5, 6})
+                    self.assertIn('none', pill.settings_win._browser_buttons)
+                    self.assertIsNotNone(pill.settings_win.clear_cookies_btn)
+                    self.assertIsNotNone(pill.settings_win.relink_btn)
+                    self.assertIsNotNone(pill.settings_win.refresh_combo)
+                    for removed in (
+                        'intra_login_entry',
+                        'attendo_token_entry',
+                        'period_target_spin',
+                        'open_intra_btn',
+                        'open_attendo_btn',
+                    ):
+                        self.assertFalse(hasattr(pill.settings_win, removed))
+                    for rev in (
+                        pill.settings_win.acc_adv_revealer,
+                        pill.settings_win.disp_adv_revealer,
+                        pill.settings_win.notif_adv_revealer,
+                    ):
+                        self.assertFalse(rev.get_reveal_child())
+                    pill.settings_win.acc_adv_btn.clicked()
+                    self.assertTrue(pill.settings_win.acc_adv_revealer.get_reveal_child())
                     self.assertFalse(pill.settings_win.is_modal_open)
                     pill.settings_win._is_child_modal_open = lambda: True
                     self.assertTrue(pill.settings_win.is_modal_open)
@@ -827,6 +857,156 @@ class TestXattendoWidget(unittest.TestCase):
             if mode == 'unlinked':
                 self.assertFalse(linked.attendo_linked)
                 self.assertFalse(linked.intra_linked)
+
+    def test_browserless_uri_and_session_helpers(self):
+        self.assertTrue(is_signed_in_intra_uri('https://profile-v3.intra.42.fr/'))
+        self.assertTrue(is_signed_in_intra_uri('https://profile-v3.intra.42.fr/users/ael-biss'))
+        self.assertTrue(is_signed_in_intra_uri('https://profile.intra.42.fr/'))
+        self.assertTrue(is_signed_in_intra_uri('https://projects.intra.42.fr/'))
+
+        self.assertFalse(is_signed_in_intra_uri('https://signin.intra.42.fr/'))
+        self.assertFalse(is_signed_in_intra_uri('https://auth.42.fr/auth/realms/students-42/protocol/openid-connect/auth'))
+        self.assertFalse(is_signed_in_intra_uri('https://api.intra.42.fr/v2/me'))
+        self.assertFalse(is_signed_in_intra_uri('https://profile.intra.42.fr/users/sign_in'))
+        self.assertFalse(is_signed_in_intra_uri('https://profile.intra.42.fr/users/auth/keycloak_student/callback'))
+        self.assertFalse(is_signed_in_intra_uri('https://attendo.1337.ma/students/profile'))
+
+        self.assertTrue(is_attendo_login_uri('https://attendo.1337.ma/students/login'))
+        self.assertTrue(is_attendo_login_uri('https://attendo.1337.ma/students/login?next=/students/profile'))
+        self.assertFalse(is_attendo_login_uri('https://attendo.1337.ma/students/profile'))
+        self.assertFalse(is_attendo_login_uri('https://profile-v3.intra.42.fr/'))
+
+        self.assertTrue(has_intra_session_cookie([('_intra_42_session_production', 'abc123')]))
+        self.assertFalse(has_intra_session_cookie([('_intra_42_session_production', '')]))
+        self.assertFalse(has_intra_session_cookie([('cf_clearance', 'xyz')]))
+
+    def test_embedded_web_cookies_and_browserless_sync(self):
+        now = int(time.time())
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / 'web_cookies.sqlite'
+            with sqlite3.connect(db_path) as conn:
+                conn.execute(
+                    'CREATE TABLE moz_cookies ('
+                    'id INTEGER PRIMARY KEY, name TEXT, value TEXT, host TEXT, path TEXT, '
+                    'expiry INTEGER, lastAccessed INTEGER, isSecure INTEGER, isHttpOnly INTEGER, sameSite INTEGER)'
+                )
+                conn.execute(
+                    'INSERT INTO moz_cookies (name, value, host, path, expiry, isSecure) VALUES (?, ?, ?, ?, ?, ?)',
+                    ('student_token', 'expired_tok', 'attendo.1337.ma', '/', now - 60, 1),
+                )
+                conn.execute(
+                    'INSERT INTO moz_cookies (name, value, host, path, expiry, isSecure) VALUES (?, ?, ?, ?, ?, ?)',
+                    ('student_token', 'valid_tok_1', 'attendo.1337.ma', '/', now + 3600, 1),
+                )
+                conn.execute(
+                    'INSERT INTO moz_cookies (name, value, host, path, expiry, isSecure) VALUES (?, ?, ?, ?, ?, ?)',
+                    ('_intra_42_session_production', 'intra_sess_ok', '.intra.42.fr', '/', now + 3600, 1),
+                )
+                conn.execute(
+                    'INSERT INTO moz_cookies (name, value, host, path, expiry, isSecure) VALUES (?, ?, ?, ?, ?, ?)',
+                    ('cf_clearance', 'cf_ok', '.42.fr', '/', now + 3600, 1),
+                )
+                conn.execute(
+                    'INSERT INTO moz_cookies (name, value, host, path, expiry, isSecure) VALUES (?, ?, ?, ?, ?, ?)',
+                    ('_mkra_stck', 'stale_mkra', 'translate.intra.42.fr', '/', now - 10, 1),
+                )
+
+            tokens = read_embedded_attendo_tokens(db_path)
+            self.assertEqual(tokens, ['valid_tok_1'])
+
+            jar = read_embedded_intra_cookie_jar(db_path)
+            self.assertIsNotNone(jar)
+            jar_names = {c.name for c in jar}
+            self.assertEqual(jar_names, {'_intra_42_session_production', 'cf_clearance'})
+
+            # End-to-end browserless AccountLinker.sync_sync (only web_cookies.sqlite, no external browsers, empty config tokens)
+            today_iso = campus_today().isoformat()
+            rsc_payload = json.dumps([
+                1,
+                (
+                    '{"login":"ael-biss","todayHoursEstimation":"02:00","todayHours":null,'
+                    '"periods":['
+                    f'{{"weekStart":"{today_iso}","weekEnd":"{today_iso}","total":4.0,'
+                    f'"daily":[{{"date":"{today_iso}","hours":4.0,"counted":false}}]}}'
+                    ']}'
+                ),
+            ])
+            attendo_html = (
+                '<html><body><p>Attendance target 30h per counted-day period</p>'
+                f'<script>self.__next_f.push({rsc_payload})</script></body></html>'
+            ).encode('utf-8')
+            intra_json = json.dumps({today_iso: '02:30:00'}).encode('utf-8')
+
+            class _FakeResp:
+                def __init__(self, data: bytes) -> None:
+                    self._data = data
+
+                def read(self, _limit: int = -1) -> bytes:
+                    return self._data
+
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, *_args):
+                    return False
+
+            class _FakeOpener:
+                def open(self, req, timeout=10):
+                    url = req.full_url
+                    if 'attendo.1337.ma' in url:
+                        self.seen_attendo_cookie = req.get_header('Cookie')
+                        return _FakeResp(attendo_html)
+                    if 'translate.intra.42.fr' in url:
+                        return _FakeResp(intra_json)
+                    raise AssertionError(f'Unexpected URL: {url}')
+
+            with patch('xattendo_widget.services.browser_cookies.EMBEDDED_WEB_COOKIE_DB', db_path), \
+                 patch('xattendo_widget.services.browser_cookies._firefox_profiles', return_value=[]), \
+                 patch('xattendo_widget.services.browser_cookies._chromium_cookie_files', return_value=[]), \
+                 patch('urllib.request.build_opener', return_value=_FakeOpener()):
+                state = AccountLinker().sync_sync(
+                    browser_pref='auto',
+                    intra_login='',
+                    attendo_token='',
+                    intra_cookie='',
+                )
+            self.assertTrue(state.attendo_linked)
+            self.assertIsNone(state.attendo_error)
+            self.assertTrue(state.intra_linked)
+            self.assertIsNone(state.intra_error)
+            self.assertEqual(state.login, 'ael-biss')
+            self.assertAlmostEqual(state.intra_today_seconds, 2.5 * 3600.0, places=1)
+
+            # Also works with explicit attendo_token + intra_cookie and NO web_cookies.sqlite
+            missing_db = Path(tmp) / 'missing_web_cookies.sqlite'
+            with patch('xattendo_widget.services.browser_cookies.EMBEDDED_WEB_COOKIE_DB', missing_db), \
+                 patch('xattendo_widget.services.browser_cookies._firefox_profiles', return_value=[]), \
+                 patch('xattendo_widget.services.browser_cookies._chromium_cookie_files', return_value=[]), \
+                 patch('urllib.request.build_opener', return_value=_FakeOpener()):
+                state2 = AccountLinker().sync_sync(
+                    browser_pref='auto',
+                    intra_login='',
+                    attendo_token='manual_tok',
+                    intra_cookie='_intra_42_session_production=manual_sess',
+                )
+            self.assertTrue(state2.attendo_linked)
+            self.assertTrue(state2.intra_linked)
+            self.assertEqual(state2.login, 'ael-biss')
+
+            # Browser preference 'none' disables external browser readers and clear_embedded_web_cookies deletes db + wal/shm
+            self.assertEqual(_browser_order('none'), ())
+            self.assertEqual(read_attendo_tokens('none'), [])
+            self.assertEqual(read_intra_cookie_jars('none'), [])
+            self.assertEqual(UserConfig.from_dict({'browserPreference': 'none'}).browser_preference, 'none')
+
+            wal_path = db_path.with_name(f'{db_path.name}-wal')
+            shm_path = db_path.with_name(f'{db_path.name}-shm')
+            wal_path.write_text('wal', encoding='utf-8')
+            shm_path.write_text('shm', encoding='utf-8')
+            clear_embedded_web_cookies(db_path)
+            self.assertFalse(db_path.exists())
+            self.assertFalse(wal_path.exists())
+            self.assertFalse(shm_path.exists())
 
 
 if __name__ == '__main__':

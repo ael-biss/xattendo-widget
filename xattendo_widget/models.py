@@ -12,14 +12,14 @@ from xattendo_widget.constants import (
 from xattendo_widget.i18n import normalize_lang
 
 VALID_PILL_MODES = ('hms', 'hours', 'period_pct')
-VALID_BROWSERS = ('auto', 'brave', 'firefox', 'chrome')
+VALID_BROWSERS = ('auto', 'brave', 'firefox', 'chrome', 'none')
 
 
 @dataclass
 class UserConfig:
     refresh_interval_seconds: int = DEFAULT_REFRESH_INTERVAL
     pill_display_mode: str = 'hms'     # 'hms' | 'hours' | 'period_pct'
-    browser_preference: str = 'auto'   # 'auto' | 'brave' | 'firefox' | 'chrome'
+    browser_preference: str = 'auto'   # 'auto' | 'brave' | 'firefox' | 'chrome' | 'none'
     period_target_hours: float = DEFAULT_PERIOD_TARGET_HOURS
     intra_login: str = ''
     attendo_token: str = ''

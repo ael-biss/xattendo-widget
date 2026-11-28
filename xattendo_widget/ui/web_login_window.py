@@ -1,6 +1,7 @@
 """Embedded WebKit2 universal login window for 1337 Attendo and 42 Intra (any browser)."""
 
 import os
+import time
 from typing import Callable, Dict, Iterable, List, Optional, Tuple
 
 import gi
@@ -8,13 +9,16 @@ gi.require_version('Gtk', '3.0')
 gi.require_version('Gdk', '3.0')
 from gi.repository import Gdk, GLib, Gtk
 
-try:
-    gi.require_version('WebKit2', '4.0')
-    from gi.repository import WebKit2
-    WEBKIT_AVAILABLE = True
-except (ImportError, ValueError):
-    WebKit2 = None  # type: ignore
-    WEBKIT_AVAILABLE = False
+WebKit2 = None  # type: ignore
+WEBKIT_AVAILABLE = False
+for _wk_ver in ('4.0', '4.1'):
+    try:
+        gi.require_version('WebKit2', _wk_ver)
+        from gi.repository import WebKit2  # type: ignore
+        WEBKIT_AVAILABLE = True
+        break
+    except (ImportError, ValueError):
+        continue
 
 from xattendo_widget.constants import (
     ATTENDO_LOGIN_URL,
@@ -23,9 +27,33 @@ from xattendo_widget.constants import (
     INTRA_PROFILE_URL,
 )
 from xattendo_widget.i18n import is_rtl, normalize_lang, tr
-from xattendo_widget.services.account_linker import format_cookie_header
+from xattendo_widget.services.account_linker import (
+    format_cookie_header,
+    has_intra_session_cookie,
+    is_attendo_login_uri,
+    is_signed_in_intra_uri,
+)
+from xattendo_widget.services.browser_cookies import clear_embedded_web_cookies
 from xattendo_widget.services.config_service import ConfigService
 from xattendo_widget.ui.styles import apply_rtl_layout
+
+
+def _is_soup_cookie_expired(cookie) -> bool:
+    """Return True if a Soup.Cookie has an expiration timestamp in the past."""
+    try:
+        exp = cookie.get_expires()
+    except Exception:
+        return False
+    if exp is None:
+        return False
+    try:
+        if hasattr(exp, 'to_time_t'):
+            return int(exp.to_time_t()) <= int(time.time())
+        if hasattr(exp, 'to_unix'):
+            return int(exp.to_unix()) <= int(time.time())
+    except Exception:
+        pass
+    return False
 
 
 class WebLoginWindow(Gtk.Window):
@@ -82,7 +110,7 @@ class WebLoginWindow(Gtk.Window):
 
         self.done_btn = Gtk.Button()
         self.done_btn.get_style_context().add_class('xattendo-btn-primary')
-        self.done_btn.connect('clicked', lambda *_: self.close_window())
+        self.done_btn.connect('clicked', lambda *_: self._on_done_clicked())
         top_row.pack_end(self.done_btn, False, False, 0)
 
         self.nav_intra_btn = Gtk.Button(label='42 Intra')
@@ -120,6 +148,7 @@ class WebLoginWindow(Gtk.Window):
             wv.set_vexpand(True)
             wv.set_hexpand(True)
             wv.connect('load-changed', self._on_load_changed)
+            wv.connect('notify::uri', self._on_uri_changed)
             self._web_view = wv
             root.pack_start(wv, True, True, 0)
 
@@ -207,8 +236,19 @@ class WebLoginWindow(Gtk.Window):
             return True
         return False
 
+    def _on_done_clicked(self) -> None:
+        if self._web_view is not None:
+            self._inspect_cookies(self._web_view.get_uri() or '')
+        self.on_credentials_captured('', '')
+        self.close_window()
+
+    def _on_uri_changed(self, web_view, _pspec) -> None:
+        self._inspect_cookies(web_view.get_uri() or '')
+
     def _on_load_changed(self, web_view, load_event) -> None:
-        if not WEBKIT_AVAILABLE or load_event != WebKit2.LoadEvent.FINISHED:
+        if not WEBKIT_AVAILABLE:
+            return
+        if load_event not in (WebKit2.LoadEvent.COMMITTED, WebKit2.LoadEvent.FINISHED):
             return
         uri = web_view.get_uri() or ''
         self._inspect_cookies(uri)
@@ -227,7 +267,9 @@ class WebLoginWindow(Gtk.Window):
             lambda cm, res, uri=current_uri: self._on_intra_cookies_translate(cm, res, uri),
         )
 
-    def _on_attendo_cookies(self, cm, res, _uri: str) -> None:
+    def _on_attendo_cookies(self, cm, res, uri: str) -> None:
+        if is_attendo_login_uri(uri):
+            return
         try:
             cookies = cm.get_cookies_finish(res) or []
         except Exception:
@@ -235,6 +277,8 @@ class WebLoginWindow(Gtk.Window):
 
         token = ''
         for c in cookies:
+            if _is_soup_cookie_expired(c):
+                continue
             if c.get_name() == 'student_token' and c.get_value():
                 token = str(c.get_value()).strip()
                 break
@@ -260,12 +304,15 @@ class WebLoginWindow(Gtk.Window):
         pairs: List[Tuple[str, str]] = []
         try:
             for c in cm.get_cookies_finish(res) or []:
+                if _is_soup_cookie_expired(c):
+                    continue
                 pairs.append((c.get_name(), c.get_value()))
         except Exception:
             pass
 
+        profile_uri = uri if is_signed_in_intra_uri(uri) else INTRA_PROFILE_URL
         cm.get_cookies(
-            INTRA_PROFILE_URL,
+            profile_uri,
             None,
             lambda cm2, res2, u=uri, p=pairs: self._on_intra_cookies_profile(cm2, res2, u, p),
         )
@@ -280,18 +327,16 @@ class WebLoginWindow(Gtk.Window):
         pairs = list(translate_pairs)
         try:
             for c in cm.get_cookies_finish(res) or []:
+                if _is_soup_cookie_expired(c):
+                    continue
                 pairs.append((c.get_name(), c.get_value()))
         except Exception:
             pass
 
-        # Only treat Intra as signed-in once past the login page and cookies exist
-        on_intra_app = (
-            uri.startswith('https://profile.intra.42.fr')
-            and '/users/sign_in' not in uri
-            and 'signin.intra.42.fr' not in uri
-        )
+        # Only treat Intra as signed-in once past the login page and session cookie exists
+        on_intra_app = is_signed_in_intra_uri(uri)
         cookie_hdr = format_cookie_header(pairs)
-        if not (on_intra_app and cookie_hdr):
+        if not (on_intra_app and cookie_hdr and has_intra_session_cookie(pairs)):
             return
 
         changed = not self._got_intra or self.config_service.config.intra_cookie != cookie_hdr
@@ -311,3 +356,39 @@ class WebLoginWindow(Gtk.Window):
     def _maybe_schedule_auto_close(self) -> None:
         if self._got_attendo and self._got_intra and self._auto_close_id is None:
             self._auto_close_id = GLib.timeout_add(900, self.close_window)
+
+    def clear_cookies(self, on_done: Optional[Callable[[], None]] = None) -> None:
+        """Clear all WebKit2 cookies and website data, then invoke on_done."""
+        self._cancel_auto_close()
+        self._got_attendo = False
+        self._got_intra = False
+        self._navigated_to_intra = False
+        self._navigated_to_attendo = False
+        self._update_status_pills()
+
+        def _finish() -> None:
+            clear_embedded_web_cookies()
+            if on_done is not None:
+                on_done()
+
+        if WEBKIT_AVAILABLE and self._web_view is not None:
+            if self._cookie_manager is not None:
+                try:
+                    self._cookie_manager.delete_all_cookies()
+                except Exception:
+                    pass
+            try:
+                wdm = self._web_view.get_context().get_website_data_manager()
+
+                def _on_cleared(mgr, res) -> None:
+                    try:
+                        mgr.clear_finish(res)
+                    except Exception:
+                        pass
+                    _finish()
+
+                wdm.clear(WebKit2.WebsiteDataTypes.ALL, 0, None, _on_cleared)
+                return
+            except Exception:
+                pass
+        _finish()
