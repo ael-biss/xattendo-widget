@@ -11,6 +11,7 @@ from gi.repository import Gtk
 
 from xattendo_widget.services.account_linker import AccountLinker
 from xattendo_widget.services.config_service import ConfigService
+from xattendo_widget.services.desktop_entry import ensure_desktop_entry
 from xattendo_widget.services.session_tracker import SessionTracker
 from xattendo_widget.services.system_service import SystemService
 from xattendo_widget.services.update_service import UpdateService
@@ -32,6 +33,8 @@ def parse_args() -> argparse.Namespace:
 class AppController:
     def __init__(self, simulate: Optional[str] = None) -> None:
         self.simulate = simulate
+        if not self.simulate:
+            ensure_desktop_entry()
         self.config_service = ConfigService()
         self.session_tracker = SessionTracker()
         self.account_linker = AccountLinker()

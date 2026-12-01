@@ -3,12 +3,15 @@
 # Standalone GTK3 widget — zero website, zero GNOME Shell extension
 # ==============================================================================
 
-BIN_DIR        := $(HOME)/.local/bin
-INSTALL_BIN    := $(BIN_DIR)/xattendo-widget
-DATA_DIR       := $(HOME)/.local/share/xattendo-widget
-AUTOSTART_DIR  := $(HOME)/.config/autostart
-AUTOSTART_FILE := $(AUTOSTART_DIR)/xattendo-desktop-widget.desktop
-BUNDLE         := dist/xattendo-widget.pyz
+BIN_DIR          := $(HOME)/.local/bin
+INSTALL_BIN      := $(BIN_DIR)/xattendo-widget
+DATA_DIR         := $(HOME)/.local/share/xattendo-widget
+AUTOSTART_DIR    := $(HOME)/.config/autostart
+AUTOSTART_FILE   := $(AUTOSTART_DIR)/xattendo-desktop-widget.desktop
+APPLICATIONS_DIR := $(HOME)/.local/share/applications
+DESKTOP_FILE     := $(APPLICATIONS_DIR)/xattendo-desktop-widget.desktop
+ICON_PATH        := $(DATA_DIR)/assets/xattendo.svg
+BUNDLE           := dist/xattendo-widget.pyz
 
 .PHONY: all build install uninstall run stop autostart disable-autostart check test clear-cookies test-nobrowser sim-active sim-locked sim-done sim-unlinked sim-update help
 
@@ -18,24 +21,28 @@ all: run
 build:
 	@python3 scripts/build_bundle.py
 
-# Install standalone executable to ~/.local/bin/xattendo-widget + autostart (survives deleting source repo)
+# Install standalone executable to ~/.local/bin/xattendo-widget + autostart + app launcher (survives deleting source repo)
 install: build
-	@mkdir -p "$(BIN_DIR)" "$(AUTOSTART_DIR)"
+	@mkdir -p "$(BIN_DIR)" "$(AUTOSTART_DIR)" "$(APPLICATIONS_DIR)" "$(DATA_DIR)/assets"
 	@cp -f "$(BUNDLE)" "$(INSTALL_BIN)"
 	@chmod +x "$(INSTALL_BIN)"
+	@cp -f assets/xattendo.svg "$(ICON_PATH)"
 	@printf '[Desktop Entry]\nType=Application\nName=Xattendo Desktop Widget\nComment=Standalone 42 Logtime & Attendo Widget\nExec=%s\nTerminal=false\nX-GNOME-Autostart-enabled=true\n' "$(INSTALL_BIN)" > "$(AUTOSTART_FILE)"
+	@python3 -c 'import sys; from xattendo_widget.services.desktop_entry import ensure_desktop_entry, quote_desktop_exec_arg; ensure_desktop_entry(desktop_file=sys.argv[1], exec_cmd=quote_desktop_exec_arg(sys.argv[2]), icon_path=sys.argv[3])' "$(DESKTOP_FILE)" "$(INSTALL_BIN)" "$(ICON_PATH)"
 	@pkill -f "xattendo-widget/[r]un.py" 2>/dev/null || true
 	@pkill -f "\.local/bin/[x]attendo-widget" 2>/dev/null || true
 	@nohup "$(INSTALL_BIN)" >/dev/null 2>&1 </dev/null &
 	@echo "✔ Installed standalone app to $(INSTALL_BIN)"
 	@echo "✔ Autostart enabled at $(AUTOSTART_FILE)"
+	@echo "✔ App launcher added at $(DESKTOP_FILE)"
 	@echo "✔ Safe to delete source folder — app runs independently!"
 
 uninstall:
 	@pkill -f "\.local/bin/[x]attendo-widget" 2>/dev/null || true
 	@pkill -f "xattendo-widget/[r]un.py" 2>/dev/null || true
-	@rm -f "$(INSTALL_BIN)" "$(AUTOSTART_FILE)"
+	@rm -f "$(INSTALL_BIN)" "$(AUTOSTART_FILE)" "$(DESKTOP_FILE)"
 	@rm -rf "$(DATA_DIR)"
+	@if [ -d "$(APPLICATIONS_DIR)" ] && command -v update-desktop-database >/dev/null 2>&1; then update-desktop-database "$(APPLICATIONS_DIR)" >/dev/null 2>&1 || true; fi
 	@echo "✔ Uninstalled Xattendo Desktop Widget."
 
 run:
@@ -111,8 +118,8 @@ sim-update:
 help:
 	@echo "Available commands:"
 	@echo "  make build             - Build single-file bytecode-only dist/xattendo-widget.pyz"
-	@echo "  make install           - Build & install to ~/.local/bin/xattendo-widget + autostart"
-	@echo "  make uninstall         - Remove installed app, extracted assets, and autostart"
+	@echo "  make install           - Build & install to ~/.local/bin/xattendo-widget + autostart + app launcher"
+	@echo "  make uninstall         - Remove installed app, extracted assets, autostart, and app launcher"
 	@echo "  make run               - Run directly from source (dev mode)"
 	@echo "  make stop              - Stop the running widget"
 	@echo "  make test              - Run automated unit tests"

@@ -30,6 +30,9 @@ SESSIONS_LEDGER_FILE = os.path.join(DATA_DIR, 'sessions.json')
 SESSIONS_LOCK_FILE = os.path.join(DATA_DIR, 'sessions.lock')
 
 INSTALL_BIN_PATH = os.path.expanduser('~/.local/bin/xattendo-widget')
+DESKTOP_APP_ID = 'xattendo-desktop-widget'
+APPLICATIONS_DIR = os.path.expanduser('~/.local/share/applications')
+DESKTOP_ENTRY_FILE = os.path.join(APPLICATIONS_DIR, f'{DESKTOP_APP_ID}.desktop')
 CONFIG_DIR = os.path.expanduser('~/.config/xattendo-widget')
 CONFIG_FILE = os.path.join(CONFIG_DIR, 'config.json')
 
@@ -60,6 +63,12 @@ ASSETS_DIR = _resolve_assets_dir()
 DEFAULT_ICON_PATH = os.path.join(ASSETS_DIR, 'xattendo.svg')
 DONE_ICON_PATH = os.path.join(ASSETS_DIR, 'xattendo_done.svg')
 ALERT_ICON_PATH = os.path.join(ASSETS_DIR, 'xattendo_alert.svg')
+AUTHOR_AVATAR_PATH = os.path.join(ASSETS_DIR, 'author_avatar.png')
+
+AUTHOR_NAME = 'Abderrahman'
+AUTHOR_GITHUB_HANDLE = 'ael-biss'
+GITHUB_REPO_SLUG = 'ael-biss/xattendo-widget'
+GITHUB_REPO_URL = 'https://github.com/ael-biss/xattendo-widget'
 
 DEFAULT_PERIOD_TARGET_HOURS = 30.0
 DEFAULT_REFRESH_INTERVAL = 120

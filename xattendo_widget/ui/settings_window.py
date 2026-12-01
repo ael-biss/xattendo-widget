@@ -6,18 +6,24 @@ from typing import Callable, Dict, Optional, Tuple
 import gi
 gi.require_version('Gtk', '3.0')
 gi.require_version('Gdk', '3.0')
-from gi.repository import Gdk, GLib, Gtk
+from gi.repository import Gdk, GLib, Gtk, Pango
 
 from xattendo_widget import __version__
 from xattendo_widget.constants import (
     ATTENDO_LOGIN_URL,
+    AUTHOR_AVATAR_PATH,
+    AUTHOR_GITHUB_HANDLE,
+    AUTHOR_NAME,
     DEFAULT_ALMOST_GOAL_MINUTES,
     DEFAULT_REFRESH_INTERVAL,
+    GITHUB_REPO_SLUG,
+    GITHUB_REPO_URL,
 )
 from xattendo_widget.i18n import is_rtl, normalize_lang, tr
 from xattendo_widget.models import LinkedAccountsState, VALID_BROWSERS, VALID_PILL_MODES
 from xattendo_widget.services.config_service import ConfigService
 from xattendo_widget.services.update_service import UpdateService
+from xattendo_widget.ui.ring_widget import CircularAvatar, HeaderIcon
 from xattendo_widget.ui.styles import apply_rtl_layout, load_state_icon
 
 SYNC_INTERVAL_OPTIONS = (30, 60, 120, 300, 600)
@@ -109,6 +115,7 @@ class SettingsWindow(Gtk.Window):
         root.pack_start(self._build_display_section(), False, False, 0)
         root.pack_start(self._build_notifications_section(), False, False, 0)
         root.pack_start(self._build_tools_section(), False, False, 0)
+        root.pack_start(self._build_author_section(), False, False, 0)
 
         # Sticky Footer: Cancel / Save
         footer = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
@@ -531,6 +538,47 @@ class SettingsWindow(Gtk.Window):
 
         return outer
 
+    def _build_author_section(self) -> Gtk.Widget:
+        self.author_card = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=11)
+        self.author_card.get_style_context().add_class('xattendo-author-card')
+
+        self.author_avatar = CircularAvatar(AUTHOR_AVATAR_PATH, size=40, fallback_initials='AE')
+        self.author_card.pack_start(self.author_avatar, False, False, 0)
+
+        info_col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        info_col.set_valign(Gtk.Align.CENTER)
+
+        top_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=7)
+        self.author_name_lbl = Gtk.Label(label=AUTHOR_NAME, xalign=0)
+        self.author_name_lbl.get_style_context().add_class('xattendo-author-name')
+        self.author_role_badge = Gtk.Label()
+        self.author_role_badge.set_valign(Gtk.Align.CENTER)
+        self.author_role_badge.get_style_context().add_class('xattendo-author-badge')
+        top_row.pack_start(self.author_name_lbl, False, False, 0)
+        top_row.pack_start(self.author_role_badge, False, False, 0)
+        info_col.pack_start(top_row, False, False, 0)
+
+        self.author_sub_lbl = Gtk.Label(label=f'@{AUTHOR_GITHUB_HANDLE} · {GITHUB_REPO_SLUG}', xalign=0)
+        self.author_sub_lbl.set_ellipsize(Pango.EllipsizeMode.END)
+        self.author_sub_lbl.get_style_context().add_class('xattendo-author-sub')
+        info_col.pack_start(self.author_sub_lbl, False, False, 0)
+
+        self.author_card.pack_start(info_col, True, True, 0)
+
+        self.author_github_btn = Gtk.Button()
+        self.author_github_btn.set_valign(Gtk.Align.CENTER)
+        self.author_github_btn.set_tooltip_text(GITHUB_REPO_URL)
+        self.author_github_btn.get_style_context().add_class('xattendo-github-btn')
+        btn_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        btn_box.pack_start(HeaderIcon('external_link', size=13), False, False, 0)
+        self.author_github_lbl = Gtk.Label()
+        btn_box.pack_start(self.author_github_lbl, False, False, 0)
+        self.author_github_btn.add(btn_box)
+        self.author_github_btn.connect('clicked', lambda *_: self.on_open_url(GITHUB_REPO_URL))
+        self.author_card.pack_end(self.author_github_btn, False, False, 0)
+
+        return self.author_card
+
     def _on_reload_clicked(self, _btn: Gtk.Button) -> None:
         self.hide()
         if self.on_reload_app:
@@ -592,6 +640,8 @@ class SettingsWindow(Gtk.Window):
             self.period_day_row1,
             self.period_day_row2,
             self.almost_spin,
+            self.author_sub_lbl,
+            self.author_github_btn,
         ]
         apply_rtl_layout(self, is_rtl(norm), ltr_widgets=ltr_keep)
 
@@ -659,6 +709,9 @@ class SettingsWindow(Gtk.Window):
 
         self.cancel_btn.set_label(tr(norm, 'cancel'))
         self.save_btn.set_label(tr(norm, 'save'))
+
+        self.author_role_badge.set_text(tr(norm, 'author_role_badge'))
+        self.author_github_lbl.set_text(tr(norm, 'github_repo_btn'))
 
     def _on_update_clicked(self, _btn: Gtk.Button) -> None:
         lang = self._lang()

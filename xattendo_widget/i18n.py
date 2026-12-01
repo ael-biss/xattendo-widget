@@ -254,6 +254,8 @@ STRINGS: Dict[str, Dict[str, str]] = {
         'notif_force_update_body': 'Version {version} is required. Open the widget to update now.',
         'update_simulated_ok': 'Simulated update to {version} succeeded!',
         'day_of_period_pill': 'Day {day} of {total}',
+        'author_role_badge': 'Creator',
+        'github_repo_btn': 'GitHub',
     },
     'fr': {
         'app_name': 'Xattendo Desktop Widget',
@@ -480,6 +482,8 @@ STRINGS: Dict[str, Dict[str, str]] = {
         'notif_force_update_body': 'La version {version} est requise. Ouvrez le widget pour mettre à jour.',
         'update_simulated_ok': 'Mise à jour simulée vers {version} réussie !',
         'day_of_period_pill': 'Jour {day} sur {total}',
+        'author_role_badge': 'Créateur',
+        'github_repo_btn': 'GitHub',
     },
     'ar': {
         'app_name': 'ودجت حضور إكس-أتندو',
@@ -706,6 +710,8 @@ STRINGS: Dict[str, Dict[str, str]] = {
         'notif_force_update_body': 'الإصدار {version} مطلوب. افتح الودجت للتحديث الآن.',
         'update_simulated_ok': 'نجح التحديث التجريبي إلى {version}!',
         'day_of_period_pill': 'اليوم {day} من {total}',
+        'author_role_badge': 'المطوّر',
+        'github_repo_btn': 'GitHub',
     },
 }
 

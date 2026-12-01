@@ -890,6 +890,53 @@ combobox button:hover {
     font-weight: 600;
     color: #f0f6fc;
 }
+
+/* Author / GitHub Credit Card */
+.xattendo-author-card {
+    background-color: #11161d;
+    border: 1px solid #202833;
+    border-radius: 11px;
+    padding: 10px 12px;
+}
+
+.xattendo-author-name {
+    font-size: 13px;
+    font-weight: 700;
+    color: #f0f6fc;
+}
+
+.xattendo-author-badge {
+    font-size: 10.5px;
+    font-weight: 700;
+    color: #60a5fa;
+    background-color: #152942;
+    border: 1px solid #25466d;
+    border-radius: 999px;
+    padding: 1px 8px;
+}
+
+.xattendo-author-sub {
+    font-size: 11px;
+    color: #8b97a8;
+}
+
+.xattendo-github-btn {
+    background-image: none;
+    background-color: #151b23;
+    color: #e6edf3;
+    border: 1px solid #2b3646;
+    border-radius: 10px;
+    padding: 6px 12px;
+    font-size: 12px;
+    font-weight: 600;
+    box-shadow: none;
+}
+
+.xattendo-github-btn:hover {
+    background-color: #1d2633;
+    border-color: #38bdf8;
+    color: #ffffff;
+}
 """
 
 

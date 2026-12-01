@@ -29,6 +29,7 @@ from xattendo_widget.i18n import is_rtl, tr
 from xattendo_widget.models import DailyTargetProgress, LinkedAccountsState, LocalTrackerSnapshot, UserConfig
 from xattendo_widget.services.account_linker import AccountLinker
 from xattendo_widget.services.config_service import ConfigService
+from xattendo_widget.services.desktop_entry import ensure_desktop_entry
 from xattendo_widget.services.session_tracker import SessionTracker
 from xattendo_widget.services.system_service import SystemService
 from xattendo_widget.services.update_service import UpdateInfo, UpdateService
@@ -411,6 +412,8 @@ class PillWindow(Gtk.Window):
         os.execv(sys.executable, [sys.executable] + sys.argv)
 
     def quit_app(self) -> None:
+        if not self.simulate:
+            ensure_desktop_entry()
         Gtk.main_quit()
 
     def _on_periodic_update_check(self) -> bool:

@@ -2,7 +2,7 @@
 """
 Builds a single self-contained executable bundle (dist/xattendo-widget.pyz).
 Compiles all Python modules to bytecode (.pyc) so no .py source files are shipped,
-and embeds assets (xattendo.svg, xattendo_done.svg, xattendo_alert.svg) inside the archive.
+and embeds assets (xattendo.svg, xattendo_done.svg, xattendo_alert.svg, author_avatar.png) inside the archive.
 """
 
 import os
@@ -43,8 +43,8 @@ def build() -> None:
             optimize=2,
         )
 
-        # Copy runtime SVG assets
-        runtime_assets = ('xattendo.svg', 'xattendo_done.svg', 'xattendo_alert.svg')
+        # Copy runtime SVG & PNG assets
+        runtime_assets = ('xattendo.svg', 'xattendo_done.svg', 'xattendo_alert.svg', 'author_avatar.png')
         out_assets = os.path.join(stage_dir, 'assets')
         os.makedirs(out_assets, exist_ok=True)
         for asset_name in runtime_assets:
