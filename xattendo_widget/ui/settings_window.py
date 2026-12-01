@@ -3,6 +3,7 @@
 import time
 from typing import Callable, Dict, Optional, Tuple
 
+import cairo
 import gi
 gi.require_version('Gtk', '3.0')
 gi.require_version('Gdk', '3.0')
@@ -15,12 +16,20 @@ from xattendo_widget.constants import (
     AUTHOR_GITHUB_HANDLE,
     AUTHOR_NAME,
     DEFAULT_ALMOST_GOAL_MINUTES,
+    DEFAULT_IDLE_FLASH_SECONDS,
+    DEFAULT_IDLE_OVERLAY_COLOR,
+    DEFAULT_IDLE_OVERLAY_OPACITY,
     DEFAULT_REFRESH_INTERVAL,
     GITHUB_REPO_SLUG,
     GITHUB_REPO_URL,
+    IDLE_OVERLAY_PRESET_COLORS,
+    MAX_IDLE_FLASH_SECONDS,
+    MAX_IDLE_OVERLAY_OPACITY,
+    MIN_IDLE_FLASH_SECONDS,
+    MIN_IDLE_OVERLAY_OPACITY,
 )
 from xattendo_widget.i18n import is_rtl, normalize_lang, tr
-from xattendo_widget.models import LinkedAccountsState, VALID_BROWSERS, VALID_PILL_MODES
+from xattendo_widget.models import LinkedAccountsState, VALID_BROWSERS, VALID_PILL_MODES, normalize_hex_color, parse_hex_color
 from xattendo_widget.services.config_service import ConfigService
 from xattendo_widget.services.update_service import UpdateService
 from xattendo_widget.ui.ring_widget import CircularAvatar, HeaderIcon
@@ -45,6 +54,7 @@ class SettingsWindow(Gtk.Window):
         is_child_modal_open: Optional[Callable[[], bool]] = None,
         on_open_guide: Optional[Callable[[], None]] = None,
         on_clear_cookies_and_sync: Optional[Callable[[], None]] = None,
+        on_preview_idle_overlay: Optional[Callable[[str, float], None]] = None,
     ) -> None:
         super().__init__(type=Gtk.WindowType.TOPLEVEL)
         self.config_service = config_service
@@ -60,15 +70,19 @@ class SettingsWindow(Gtk.Window):
         self._is_child_modal_open = is_child_modal_open
         self.on_open_guide = on_open_guide
         self.on_clear_cookies_and_sync = on_clear_cookies_and_sync
+        self.on_preview_idle_overlay = on_preview_idle_overlay
 
         self._lang_buttons: Dict[str, Gtk.Button] = {}
         self._preset_buttons: Dict[str, Gtk.Button] = {}
         self._mode_buttons: Dict[str, Gtk.Button] = {}
         self._browser_buttons: Dict[str, Gtk.Button] = {}
         self._period_day_buttons: Dict[Optional[int], Gtk.Button] = {}
+        self._overlay_color_buttons: Dict[str, Gtk.Button] = {}
         self._draft_mode: str = 'hms'
         self._draft_browser: str = 'auto'
         self._draft_period_start_weekday: Optional[int] = None
+        self._draft_overlay_color: str = DEFAULT_IDLE_OVERLAY_COLOR
+        self._color_dialog_open: bool = False
         self._linked_state: Optional[LinkedAccountsState] = None
         self._pending_update_url: str = ''
         self._pending_update_ver: str = ''
@@ -280,6 +294,132 @@ class SettingsWindow(Gtk.Window):
             self._mode_buttons[mode] = btn
         adv_body.pack_start(self.pill_mode_row, False, False, 0)
 
+        adv_body.pack_start(self._make_divider(), False, False, 2)
+
+        idle_flash_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        self.idle_flash_lbl = Gtk.Label(xalign=0)
+        self.idle_flash_lbl.get_style_context().add_class('xattendo-field-label')
+        self.idle_flash_switch = Gtk.Switch()
+        self.idle_flash_switch.connect(
+            'notify::active',
+            lambda sw, *_: self.idle_flash_controls_box.set_sensitive(sw.get_active()),
+        )
+        idle_flash_row.pack_start(self.idle_flash_lbl, True, True, 0)
+        idle_flash_row.pack_end(self.idle_flash_switch, False, False, 0)
+        adv_body.pack_start(idle_flash_row, False, False, 0)
+
+        self.idle_flash_hint_lbl = Gtk.Label(xalign=0)
+        self.idle_flash_hint_lbl.set_line_wrap(True)
+        self.idle_flash_hint_lbl.set_max_width_chars(44)
+        self.idle_flash_hint_lbl.get_style_context().add_class('xattendo-hint')
+        adv_body.pack_start(self.idle_flash_hint_lbl, False, False, 0)
+
+        self.idle_flash_controls_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+
+        # Timing row: Trigger after [min] m [sec] s
+        idle_time_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.idle_after_lbl = Gtk.Label(xalign=0)
+        self.idle_after_lbl.get_style_context().add_class('xattendo-hint')
+        idle_time_row.pack_start(self.idle_after_lbl, True, True, 0)
+
+        self.idle_time_inputs_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        min_adj = Gtk.Adjustment(value=DEFAULT_IDLE_FLASH_SECONDS // 60, lower=0, upper=60, step_increment=1, page_increment=5)
+        self.idle_min_spin = Gtk.SpinButton(adjustment=min_adj, numeric=True)
+        self.idle_min_spin.set_width_chars(2)
+        self.idle_min_unit_lbl = Gtk.Label(xalign=0)
+        self.idle_min_unit_lbl.get_style_context().add_class('xattendo-hint')
+
+        sec_adj = Gtk.Adjustment(value=DEFAULT_IDLE_FLASH_SECONDS % 60, lower=0, upper=59, step_increment=5, page_increment=15)
+        self.idle_sec_spin = Gtk.SpinButton(adjustment=sec_adj, numeric=True)
+        self.idle_sec_spin.set_width_chars(2)
+        self.idle_sec_unit_lbl = Gtk.Label(xalign=0)
+        self.idle_sec_unit_lbl.get_style_context().add_class('xattendo-hint')
+
+        self.idle_time_inputs_box.pack_start(self.idle_min_spin, False, False, 0)
+        self.idle_time_inputs_box.pack_start(self.idle_min_unit_lbl, False, False, 2)
+        self.idle_time_inputs_box.pack_start(self.idle_sec_spin, False, False, 2)
+        self.idle_time_inputs_box.pack_start(self.idle_sec_unit_lbl, False, False, 0)
+        idle_time_row.pack_end(self.idle_time_inputs_box, False, False, 0)
+        self.idle_flash_controls_box.pack_start(idle_time_row, False, False, 0)
+
+        # Screen Overlay toggle row
+        idle_overlay_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        self.idle_overlay_lbl = Gtk.Label(xalign=0)
+        self.idle_overlay_lbl.get_style_context().add_class('xattendo-field-label')
+        self.idle_overlay_switch = Gtk.Switch()
+        self.idle_overlay_switch.connect(
+            'notify::active',
+            lambda sw, *_: self.idle_overlay_style_box.set_sensitive(sw.get_active()),
+        )
+        idle_overlay_row.pack_start(self.idle_overlay_lbl, True, True, 0)
+        idle_overlay_row.pack_end(self.idle_overlay_switch, False, False, 0)
+        self.idle_flash_controls_box.pack_start(idle_overlay_row, False, False, 0)
+
+        # Overlay color, opacity, and preview controls
+        self.idle_overlay_style_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+
+        color_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.idle_color_lbl = Gtk.Label(xalign=0)
+        self.idle_color_lbl.get_style_context().add_class('xattendo-hint')
+        color_row.pack_start(self.idle_color_lbl, True, True, 0)
+
+        self.idle_color_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=5)
+        for hex_col in IDLE_OVERLAY_PRESET_COLORS:
+            btn = Gtk.Button()
+            btn.get_style_context().add_class('xattendo-color-swatch')
+            btn.set_tooltip_text(hex_col)
+            btn.add(self._make_color_dot(hex_col))
+            btn.connect('clicked', lambda _b, c=hex_col: self._select_overlay_color(c))
+            self.idle_color_row.pack_start(btn, False, False, 0)
+            self._overlay_color_buttons[hex_col] = btn
+
+        self.idle_custom_color_btn = Gtk.Button()
+        self.idle_custom_color_btn.get_style_context().add_class('xattendo-color-swatch')
+        custom_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=5)
+        self._custom_color_dot = self._make_color_dot(DEFAULT_IDLE_OVERLAY_COLOR)
+        self.idle_custom_color_lbl = Gtk.Label()
+        custom_box.pack_start(self._custom_color_dot, False, False, 0)
+        custom_box.pack_start(self.idle_custom_color_lbl, False, False, 0)
+        self.idle_custom_color_btn.add(custom_box)
+        self.idle_custom_color_btn.connect('clicked', self._on_custom_color_clicked)
+        self.idle_color_row.pack_start(self.idle_custom_color_btn, False, False, 0)
+
+        color_row.pack_end(self.idle_color_row, False, False, 0)
+        self.idle_overlay_style_box.pack_start(color_row, False, False, 0)
+
+        opacity_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.idle_opacity_lbl = Gtk.Label(xalign=0)
+        self.idle_opacity_lbl.get_style_context().add_class('xattendo-hint')
+        opacity_row.pack_start(self.idle_opacity_lbl, False, False, 0)
+
+        opacity_adj = Gtk.Adjustment(
+            value=round(DEFAULT_IDLE_OVERLAY_OPACITY * 100),
+            lower=round(MIN_IDLE_OVERLAY_OPACITY * 100),
+            upper=round(MAX_IDLE_OVERLAY_OPACITY * 100),
+            step_increment=5,
+            page_increment=10,
+        )
+        self.idle_opacity_scale = Gtk.Scale(orientation=Gtk.Orientation.HORIZONTAL, adjustment=opacity_adj)
+        self.idle_opacity_scale.set_digits(0)
+        self.idle_opacity_scale.set_draw_value(False)
+        self.idle_opacity_scale.set_hexpand(True)
+        self.idle_opacity_scale.connect('value-changed', self._on_opacity_changed)
+        opacity_row.pack_start(self.idle_opacity_scale, True, True, 0)
+
+        self.idle_opacity_val_lbl = Gtk.Label(label='25%', xalign=1)
+        self.idle_opacity_val_lbl.set_width_chars(4)
+        self.idle_opacity_val_lbl.get_style_context().add_class('xattendo-mono-sm')
+        opacity_row.pack_end(self.idle_opacity_val_lbl, False, False, 0)
+        self.idle_overlay_style_box.pack_start(opacity_row, False, False, 0)
+
+        self.idle_preview_btn = Gtk.Button()
+        self.idle_preview_btn.get_style_context().add_class('xattendo-btn')
+        self.idle_preview_btn.connect('clicked', self._on_preview_overlay_clicked)
+        self.idle_overlay_style_box.pack_start(self.idle_preview_btn, False, False, 0)
+
+        self.idle_flash_controls_box.pack_start(self.idle_overlay_style_box, False, False, 0)
+        adv_body.pack_start(self.idle_flash_controls_box, False, False, 0)
+
         box.pack_start(self._make_divider(), False, False, 0)
         disp_adv_wrap, self.disp_adv_btn, self.disp_adv_revealer = self._build_collapsible(adv_body)
         box.pack_start(disp_adv_wrap, False, False, 0)
@@ -297,6 +437,80 @@ class SettingsWindow(Gtk.Window):
     def _on_preset_clicked(self, preset: str) -> None:
         if self.on_top_bar_preset:
             self.on_top_bar_preset(preset)
+
+    @staticmethod
+    def _make_color_dot(hex_color: str) -> Gtk.DrawingArea:
+        dot = Gtk.DrawingArea()
+        dot.set_size_request(14, 14)
+        dot.set_valign(Gtk.Align.CENTER)
+        dot._dot_rgb = parse_hex_color(hex_color)  # type: ignore[attr-defined]
+
+        def _draw(widget, ctx: cairo.Context) -> bool:
+            w = float(widget.get_allocated_width())
+            h = float(widget.get_allocated_height())
+            r, g, b = widget._dot_rgb  # type: ignore[attr-defined]
+            ctx.set_antialias(cairo.ANTIALIAS_BEST)
+            ctx.set_source_rgb(r, g, b)
+            ctx.arc(w / 2.0, h / 2.0, min(w, h) / 2.0 - 1.0, 0.0, 2.0 * 3.14159265)
+            ctx.fill_preserve()
+            ctx.set_source_rgba(1.0, 1.0, 1.0, 0.35)
+            ctx.set_line_width(1.0)
+            ctx.stroke()
+            return False
+
+        dot.connect('draw', _draw)
+        return dot
+
+    def _select_overlay_color(self, hex_color: str) -> None:
+        norm = normalize_hex_color(hex_color, DEFAULT_IDLE_OVERLAY_COLOR)
+        self._draft_overlay_color = norm
+        for col, btn in self._overlay_color_buttons.items():
+            ctx = btn.get_style_context()
+            if col == norm:
+                ctx.add_class('active')
+            else:
+                ctx.remove_class('active')
+
+        is_custom = norm not in self._overlay_color_buttons
+        custom_ctx = self.idle_custom_color_btn.get_style_context()
+        if is_custom:
+            custom_ctx.add_class('active')
+        else:
+            custom_ctx.remove_class('active')
+        self._custom_color_dot._dot_rgb = parse_hex_color(norm)  # type: ignore[attr-defined]
+        self._custom_color_dot.queue_draw()
+
+    def _on_custom_color_clicked(self, _btn: Gtk.Button) -> None:
+        dialog = Gtk.ColorChooserDialog(title=tr(self._lang(), 'idle_color_dialog_title'), parent=self)
+        dialog.set_use_alpha(False)
+        rgba = Gdk.RGBA()
+        rgba.parse(self._draft_overlay_color)
+        dialog.set_rgba(rgba)
+        self._color_dialog_open = True
+        try:
+            if dialog.run() == Gtk.ResponseType.OK:
+                chosen = dialog.get_rgba()
+                hex_col = '#{:02x}{:02x}{:02x}'.format(
+                    max(0, min(255, int(round(chosen.red * 255)))),
+                    max(0, min(255, int(round(chosen.green * 255)))),
+                    max(0, min(255, int(round(chosen.blue * 255)))),
+                )
+                self._select_overlay_color(hex_col)
+        finally:
+            dialog.destroy()
+            self._color_dialog_open = False
+
+    def _on_opacity_changed(self, scale: Gtk.Scale) -> None:
+        pct = int(round(scale.get_value()))
+        self.idle_opacity_val_lbl.set_text(f'{pct}%')
+
+    def _on_preview_overlay_clicked(self, _btn: Gtk.Button) -> None:
+        if self.on_preview_idle_overlay:
+            opacity = max(
+                MIN_IDLE_OVERLAY_OPACITY,
+                min(MAX_IDLE_OVERLAY_OPACITY, self.idle_opacity_scale.get_value() / 100.0),
+            )
+            self.on_preview_idle_overlay(self._draft_overlay_color, opacity)
 
     def _build_accounts_section(self) -> Gtk.Widget:
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
@@ -640,6 +854,9 @@ class SettingsWindow(Gtk.Window):
             self.period_day_row1,
             self.period_day_row2,
             self.almost_spin,
+            self.idle_time_inputs_box,
+            self.idle_color_row,
+            self.idle_opacity_scale,
             self.author_sub_lbl,
             self.author_github_btn,
         ]
@@ -682,6 +899,16 @@ class SettingsWindow(Gtk.Window):
         self._mode_buttons['hms'].set_label(tr(norm, 'mode_hms'))
         self._mode_buttons['hours'].set_label(tr(norm, 'mode_hours'))
         self._mode_buttons['period_pct'].set_label(tr(norm, 'mode_period_pct'))
+        self.idle_flash_lbl.set_text(tr(norm, 'idle_flash_toggle'))
+        self.idle_flash_hint_lbl.set_text(tr(norm, 'idle_flash_hint'))
+        self.idle_after_lbl.set_text(tr(norm, 'idle_flash_after'))
+        self.idle_min_unit_lbl.set_text(tr(norm, 'min_unit_short'))
+        self.idle_sec_unit_lbl.set_text(tr(norm, 'sec_short'))
+        self.idle_overlay_lbl.set_text(tr(norm, 'idle_overlay_toggle'))
+        self.idle_color_lbl.set_text(tr(norm, 'idle_overlay_color'))
+        self.idle_custom_color_lbl.set_text(tr(norm, 'idle_overlay_custom_color'))
+        self.idle_opacity_lbl.set_text(tr(norm, 'idle_overlay_opacity'))
+        self.idle_preview_btn.set_label(tr(norm, 'idle_overlay_preview'))
 
         self.notif_sec_title.set_text(tr(norm, 'sec_notifications'))
         self.notif_lbl.set_text(tr(norm, 'desktop_notifications'))
@@ -760,6 +987,17 @@ class SettingsWindow(Gtk.Window):
         self.top_bar_switch.set_active(cfg.top_bar_mode)
         self.pin_switch.set_active(cfg.position_locked)
         self.show_pill_eta_switch.set_active(cfg.show_pill_eta)
+        self.idle_flash_switch.set_active(cfg.idle_flash_enabled)
+        mins, secs = divmod(cfg.idle_flash_seconds, 60)
+        self.idle_min_spin.set_value(mins)
+        self.idle_sec_spin.set_value(secs)
+        self.idle_overlay_switch.set_active(cfg.idle_overlay_enabled)
+        self._select_overlay_color(cfg.idle_overlay_color)
+        pct = int(round(cfg.idle_overlay_opacity * 100))
+        self.idle_opacity_scale.set_value(pct)
+        self.idle_opacity_val_lbl.set_text(f'{pct}%')
+        self.idle_flash_controls_box.set_sensitive(cfg.idle_flash_enabled)
+        self.idle_overlay_style_box.set_sensitive(cfg.idle_overlay_enabled)
         self.preset_row.set_sensitive(cfg.top_bar_mode)
         self._select_pill_mode(cfg.pill_display_mode)
         self._select_browser(cfg.browser_preference)
@@ -780,6 +1018,18 @@ class SettingsWindow(Gtk.Window):
         cfg.top_bar_mode = self.top_bar_switch.get_active()
         cfg.position_locked = self.pin_switch.get_active()
         cfg.show_pill_eta = self.show_pill_eta_switch.get_active()
+        cfg.idle_flash_enabled = self.idle_flash_switch.get_active()
+        total_idle_sec = int(self.idle_min_spin.get_value()) * 60 + int(self.idle_sec_spin.get_value())
+        cfg.idle_flash_seconds = max(MIN_IDLE_FLASH_SECONDS, min(MAX_IDLE_FLASH_SECONDS, total_idle_sec))
+        cfg.idle_overlay_enabled = self.idle_overlay_switch.get_active()
+        cfg.idle_overlay_color = normalize_hex_color(self._draft_overlay_color)
+        cfg.idle_overlay_opacity = round(
+            max(
+                MIN_IDLE_OVERLAY_OPACITY,
+                min(MAX_IDLE_OVERLAY_OPACITY, self.idle_opacity_scale.get_value() / 100.0),
+            ),
+            2,
+        )
         cfg.pill_display_mode = self._draft_mode
         cfg.browser_preference = self._draft_browser
         cfg.period_start_weekday = self._draft_period_start_weekday
@@ -830,7 +1080,7 @@ class SettingsWindow(Gtk.Window):
 
     @property
     def is_modal_open(self) -> bool:
-        return bool(self._is_child_modal_open()) if self._is_child_modal_open else False
+        return self._color_dialog_open or (bool(self._is_child_modal_open()) if self._is_child_modal_open else False)
 
     def contains_screen_point(self, lx: int, ly: int) -> bool:
         if not self.get_visible():

@@ -12,7 +12,7 @@ gi.require_version('Gtk', '3.0')
 gi.require_version('Gdk', '3.0')
 from gi.repository import Gdk, GLib, Gtk
 
-from xattendo_widget.constants import APP_NAME
+from xattendo_widget.constants import APP_NAME, IDLE_FLASH_INTERVAL_MS
 from xattendo_widget.core.calculator import (
     build_simulated_local_and_linked,
     calculate_daily_average_target,
@@ -30,6 +30,7 @@ from xattendo_widget.models import DailyTargetProgress, LinkedAccountsState, Loc
 from xattendo_widget.services.account_linker import AccountLinker
 from xattendo_widget.services.config_service import ConfigService
 from xattendo_widget.services.desktop_entry import ensure_desktop_entry
+from xattendo_widget.services.idle_monitor import IdleMonitor
 from xattendo_widget.services.session_tracker import SessionTracker
 from xattendo_widget.services.system_service import SystemService
 from xattendo_widget.services.update_service import UpdateInfo, UpdateService
@@ -40,6 +41,7 @@ from xattendo_widget.services.x11_topbar import (
     is_x11_session,
 )
 from xattendo_widget.ui.history_window import HistoryWindow
+from xattendo_widget.ui.idle_overlay import IdleFlashOverlay
 from xattendo_widget.ui.onboarding_window import OnboardingWindow
 from xattendo_widget.ui.popup_window import PopupWindow
 from xattendo_widget.ui.ring_widget import ProgressRing
@@ -61,6 +63,7 @@ class PillWindow(Gtk.Window):
         initial_linked: Optional[LinkedAccountsState] = None,
         initial_triggered_events: Optional[Set[str]] = None,
         check_updates: bool = True,
+        idle_monitor: Optional[IdleMonitor] = None,
     ) -> None:
         self._top_bar_mode = bool(config_service.config.top_bar_mode) and is_x11_session()
         win_type = Gtk.WindowType.POPUP if self._top_bar_mode else Gtk.WindowType.TOPLEVEL
@@ -79,6 +82,13 @@ class PillWindow(Gtk.Window):
         self._onboarding_timer_id: Optional[int] = None
         self._update_check_source_id: Optional[int] = None
         self._x11_monitor: Optional[X11TopBarInputMonitor] = None
+        self._idle_monitor = idle_monitor or IdleMonitor()
+        self._idle_flashing: bool = False
+        self._idle_flash_phase: bool = False
+        self._flash_source_id: Optional[int] = None
+        self._ring_base_fraction: float = 0.0
+        self._ring_base_state: str = 'active'
+        self.idle_overlay = IdleFlashOverlay()
         self._pending_update: Optional[UpdateInfo] = None
         self._notified_update_ver: str = ''
         self._hidden_by_env = False
@@ -193,6 +203,7 @@ class PillWindow(Gtk.Window):
             is_child_modal_open=self.web_login_win.get_visible,
             on_open_guide=lambda: self.onboarding_win.open_guide(0),
             on_clear_cookies_and_sync=self.clear_cookies_and_sync,
+            on_preview_idle_overlay=self._preview_idle_overlay,
         )
         self.history_win = HistoryWindow(
             config_service=self.config_service,
@@ -220,6 +231,7 @@ class PillWindow(Gtk.Window):
                 on_button_release=self._on_raw_button_release,
                 on_motion=self._on_raw_motion,
                 on_screensaver_changed=self._on_screensaver_changed,
+                on_activity=self._on_user_activity,
             )
             if not self._x11_monitor.start():
                 self._x11_monitor = None
@@ -273,6 +285,7 @@ class PillWindow(Gtk.Window):
         return False
 
     def cleanup(self) -> None:
+        self._stop_idle_flash()
         if self._tick_source_id is not None:
             GLib.source_remove(self._tick_source_id)
             self._tick_source_id = None
@@ -288,6 +301,7 @@ class PillWindow(Gtk.Window):
         if self._x11_monitor is not None:
             self._x11_monitor.stop()
             self._x11_monitor = None
+        self._idle_monitor.stop()
         if not self.simulate:
             try:
                 self.session_tracker.poll(
@@ -297,6 +311,7 @@ class PillWindow(Gtk.Window):
             except Exception:
                 pass
         self.config_service.unsubscribe(self._on_config_changed)
+        self.idle_overlay.cleanup()
         self.onboarding_win.destroy()
         self.web_login_win.destroy()
         self.popup_win.destroy()
@@ -472,6 +487,10 @@ class PillWindow(Gtk.Window):
         return False
 
     def _on_config_changed(self, cfg: UserConfig) -> None:
+        if not cfg.idle_flash_enabled:
+            self._stop_idle_flash()
+        elif self._idle_flashing:
+            self._apply_idle_flash_visuals()
         if cfg.position_locked:
             self._raw_dragging = False
             self._raw_drag_button = 0
@@ -691,12 +710,13 @@ class PillWindow(Gtk.Window):
     def _update_env_visibility(self) -> bool:
         if not self._top_bar_mode or not self._x11_monitor:
             return False
-        should_hide = (
-            self._x11_monitor.screensaver_active
-            or self._x11_monitor.is_fullscreen_active()
-        )
+        screensaver_active = self._x11_monitor.screensaver_active
+        fullscreen_active = self._x11_monitor.is_fullscreen_active()
+        should_hide = screensaver_active or fullscreen_active
         if should_hide and not self._hidden_by_env:
             self._hidden_by_env = True
+            if screensaver_active or not self.config_service.config.idle_overlay_enabled:
+                self._stop_idle_flash()
             self._raw_dragging = False
             self._set_raw_hover(False)
             self.popup_win.hide()
@@ -711,6 +731,7 @@ class PillWindow(Gtk.Window):
     # --- Floating Mode GTK Pointer Handlers ---
 
     def _on_button_press(self, _widget, event) -> bool:
+        self._on_user_activity()
         if self.settings_win.get_visible() and not self.settings_win.is_modal_open:
             self.settings_win.close_window()
             return True
@@ -733,6 +754,7 @@ class PillWindow(Gtk.Window):
         return False
 
     def _on_motion(self, _widget, event) -> bool:
+        self._on_user_activity()
         if not self._dragging or self.config_service.config.position_locked:
             return False
         dx = int(event.x_root - self._drag_start_x)
@@ -874,6 +896,96 @@ class PillWindow(Gtk.Window):
                     enabled=cfg.notifications_enabled,
                 )
 
+    # --- Pre-Lock Idle Flash ---
+
+    def _preview_idle_overlay(self, color_hex: str, opacity: float) -> None:
+        self.idle_overlay.preview(color_hex, opacity)
+
+    def _idle_flash_threshold_seconds(self) -> float:
+        return float(self.config_service.config.idle_flash_seconds)
+
+    def _get_effective_idle_seconds(self) -> Optional[float]:
+        if self.simulate == 'idle':
+            return self._idle_flash_threshold_seconds() + 5.0
+        if self.simulate is not None:
+            return 0.0
+        return self._idle_monitor.get_idle_seconds()
+
+    def _should_idle_flash(self, locked_now: bool) -> bool:
+        cfg = self.config_service.config
+        if not cfg.idle_flash_enabled or locked_now:
+            return False
+        if self._x11_monitor is not None and self._x11_monitor.screensaver_active:
+            return False
+        if self._hidden_by_env and not cfg.idle_overlay_enabled:
+            return False
+        idle_sec = self._get_effective_idle_seconds()
+        return idle_sec is not None and idle_sec >= self._idle_flash_threshold_seconds()
+
+    def _apply_idle_flash_visuals(self) -> None:
+        ctx = self.pill.get_style_context()
+        cfg = self.config_service.config
+        if not self._idle_flashing:
+            ctx.remove_class('idle-warning')
+            ctx.remove_class('idle-flash-on')
+            self.ring_widget.set_state(self._ring_base_fraction, self._ring_base_state)
+            self.idle_overlay.hide_flash()
+            return
+        ctx.add_class('idle-warning')
+        if self._idle_flash_phase:
+            ctx.add_class('idle-flash-on')
+            self.ring_widget.set_state(self._ring_base_fraction, 'alert_bright')
+        else:
+            ctx.remove_class('idle-flash-on')
+            self.ring_widget.set_state(self._ring_base_fraction, 'alert')
+
+        if cfg.idle_overlay_enabled:
+            self.idle_overlay.show_flash(
+                cfg.idle_overlay_color,
+                cfg.idle_overlay_opacity,
+                self._idle_flash_phase,
+            )
+        else:
+            self.idle_overlay.hide_flash()
+
+    def _start_idle_flash(self) -> None:
+        if self._idle_flashing:
+            return
+        self._idle_flashing = True
+        self._idle_flash_phase = True
+        self._apply_idle_flash_visuals()
+        if self._flash_source_id is None:
+            self._flash_source_id = GLib.timeout_add(IDLE_FLASH_INTERVAL_MS, self._on_idle_flash_step)
+
+    def _stop_idle_flash(self) -> None:
+        if self._flash_source_id is not None:
+            GLib.source_remove(self._flash_source_id)
+            self._flash_source_id = None
+        if not self._idle_flashing:
+            return
+        self._idle_flashing = False
+        self._idle_flash_phase = False
+        self._apply_idle_flash_visuals()
+
+    def _on_idle_flash_step(self) -> bool:
+        if not self._idle_flashing:
+            self._flash_source_id = None
+            return False
+        local = self._current_local_for_ui()
+        locked_now = bool(local and local.current_session and local.current_session.locked_now)
+        if not self._should_idle_flash(locked_now):
+            self._flash_source_id = None
+            self._stop_idle_flash()
+            return False
+        self._idle_flash_phase = not self._idle_flash_phase
+        self._apply_idle_flash_visuals()
+        return True
+
+    def _on_user_activity(self) -> None:
+        self._idle_monitor.record_activity()
+        if self._idle_flashing and self.simulate != 'idle':
+            self._stop_idle_flash()
+
     def _on_tick(self) -> bool:
         if self._top_bar_mode:
             self._update_env_visibility()
@@ -933,18 +1045,24 @@ class PillWindow(Gtk.Window):
         locked_now = bool(local.current_session and local.current_session.locked_now)
 
         if daily.done:
+            self._ring_base_fraction = 1.0
+            self._ring_base_state = 'done'
             ctx.add_class('goal-reached')
             self.ring_widget.set_state(1.0, 'done')
             self.name_lbl.set_text(tr(lang, 'pill_done'))
             self.name_lbl.show()
             self.sep_lbl.show()
         elif locked_now:
+            self._ring_base_fraction = daily.fraction
+            self._ring_base_state = 'locked'
             ctx.add_class('locked-mode')
             self.ring_widget.set_state(daily.fraction, 'locked')
             self.name_lbl.set_text(tr(lang, 'pill_locked'))
             self.name_lbl.show()
             self.sep_lbl.show()
         else:
+            self._ring_base_fraction = daily.fraction
+            self._ring_base_state = 'active'
             self.ring_widget.set_state(daily.fraction, 'active')
             self.name_lbl.hide()
             self.sep_lbl.hide()
@@ -991,6 +1109,15 @@ class PillWindow(Gtk.Window):
                 )
 
         self._check_notifications(daily, today_net, p_net, target_h, p_start)
+
+        if self._should_idle_flash(locked_now):
+            idle_sec = self._get_effective_idle_seconds()
+            self._start_idle_flash()
+            self._apply_idle_flash_visuals()
+            if idle_sec is not None:
+                self.pill.set_tooltip_text(tr(lang, 'idle_flash_tooltip', idle=format_hms(idle_sec)))
+        else:
+            self._stop_idle_flash()
 
         if self.popup_win.get_visible():
             self.popup_win.update_content(local, self.linked_state, daily_done_at=self._daily_done_at_str)

@@ -24,6 +24,8 @@ except (ImportError, ValueError):
 # X11 & XInput2 constants
 GENERIC_EVENT = 35
 XI_ALL_MASTER_DEVICES = 1
+XI_RAW_KEY_PRESS = 13
+XI_RAW_KEY_RELEASE = 14
 XI_RAW_BUTTON_PRESS = 15
 XI_RAW_BUTTON_RELEASE = 16
 XI_RAW_MOTION = 17
@@ -216,11 +218,13 @@ class X11TopBarInputMonitor:
         on_button_release: Callable[[int, int, int], None],
         on_motion: Callable[[int, int, int], None],
         on_screensaver_changed: Optional[Callable[[bool], None]] = None,
+        on_activity: Optional[Callable[[], None]] = None,
     ) -> None:
         self._on_button_press = on_button_press
         self._on_button_release = on_button_release
         self._on_motion = on_motion
         self._on_screensaver_changed = on_screensaver_changed
+        self._on_activity = on_activity
 
         self._libx11: Optional[ctypes.CDLL] = None
         self._libxi: Optional[ctypes.CDLL] = None
@@ -278,6 +282,8 @@ class X11TopBarInputMonitor:
 
         root = libx11.XDefaultRootWindow(dpy)
         mask_buf = (ctypes.c_ubyte * 4)()
+        set_xi_mask(mask_buf, XI_RAW_KEY_PRESS)
+        set_xi_mask(mask_buf, XI_RAW_KEY_RELEASE)
         set_xi_mask(mask_buf, XI_RAW_BUTTON_PRESS)
         set_xi_mask(mask_buf, XI_RAW_BUTTON_RELEASE)
         set_xi_mask(mask_buf, XI_RAW_MOTION)
@@ -447,7 +453,7 @@ class X11TopBarInputMonitor:
     def _on_x11_io(self, _source, condition) -> bool:
         if not self._dpy or not self._libx11:
             return False
-        if condition & (GLib.IO_HUP | GLib.IO_ERR):
+        if GLib is not None and (condition & (GLib.IO_HUP | GLib.IO_ERR)):
             self.stop()
             return False
 
@@ -455,6 +461,7 @@ class X11TopBarInputMonitor:
         dpy = self._dpy
         event = XEvent()
         pending_motion = False
+        had_activity = False
 
         while self._dpy is not None and libx11.XPending(dpy) > 0:
             libx11.XNextEvent(dpy, ctypes.byref(event))
@@ -465,12 +472,19 @@ class X11TopBarInputMonitor:
                 continue
 
             evtype = cookie.evtype
+            if evtype in (XI_RAW_KEY_PRESS, XI_RAW_KEY_RELEASE):
+                had_activity = True
+                continue
+
             if evtype == XI_RAW_MOTION:
+                had_activity = True
                 pending_motion = True
                 continue
 
             if evtype not in (XI_RAW_BUTTON_PRESS, XI_RAW_BUTTON_RELEASE):
                 continue
+
+            had_activity = True
 
             if not libx11.XGetEventData(dpy, ctypes.byref(event.xcookie)):
                 continue
@@ -504,6 +518,9 @@ class X11TopBarInputMonitor:
             pos = self.query_pointer()
             if pos is not None:
                 self._on_motion(pos[0], pos[1], pos[2])
+
+        if had_activity and self._on_activity is not None and self._dpy is not None:
+            self._on_activity()
 
         return self._dpy is not None
 

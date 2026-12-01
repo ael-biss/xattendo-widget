@@ -13,7 +13,7 @@ DESKTOP_FILE     := $(APPLICATIONS_DIR)/xattendo-desktop-widget.desktop
 ICON_PATH        := $(DATA_DIR)/assets/xattendo.svg
 BUNDLE           := dist/xattendo-widget.pyz
 
-.PHONY: all build install uninstall run stop autostart disable-autostart check test clear-cookies test-nobrowser sim-active sim-locked sim-done sim-unlinked sim-update help
+.PHONY: all build install uninstall run stop autostart disable-autostart check test clear-cookies test-nobrowser sim-active sim-locked sim-done sim-unlinked sim-update sim-idle help
 
 all: run
 
@@ -115,6 +115,11 @@ sim-update:
 	@nohup python3 "$(CURDIR)/run.py" --simulate update >/dev/null 2>&1 </dev/null &
 	@echo "✔ Simulating forced in-home update screen..."
 
+sim-idle:
+	@pkill -f "xattendo-widget/[r]un.py" 2>/dev/null || true
+	@nohup python3 "$(CURDIR)/run.py" --simulate idle >/dev/null 2>&1 </dev/null &
+	@echo "✔ Simulating pre-lock idle flash warning..."
+
 help:
 	@echo "Available commands:"
 	@echo "  make build             - Build single-file bytecode-only dist/xattendo-widget.pyz"
@@ -129,3 +134,4 @@ help:
 	@echo "  make sim-locked        - Live test: locked workstation (amber)"
 	@echo "  make sim-done          - Live test: period target reached (green)"
 	@echo "  make sim-unlinked      - Live test: local session without linked accounts"
+	@echo "  make sim-idle          - Live test: pre-lock idle flash warning (red pulse)"

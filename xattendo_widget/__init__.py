@@ -1,3 +1,3 @@
 """Xattendo Standalone Desktop & GNOME Top Bar Widget."""
 
-__version__ = '1.0.8'
+__version__ = '1.0.9'

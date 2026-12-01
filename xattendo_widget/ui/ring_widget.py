@@ -149,7 +149,7 @@ class ProgressRing(Gtk.DrawingArea):
 
     def set_state(self, fraction: float, state: str) -> None:
         clamped = max(0.0, min(1.0, float(fraction)))
-        norm_state = state if state in ('active', 'locked', 'done') else 'active'
+        norm_state = state if state in ('active', 'locked', 'done', 'alert', 'alert_bright') else 'active'
         if norm_state != self._state or abs(clamped - self._fraction) >= 0.005:
             self._fraction = clamped
             self._state = norm_state
@@ -170,7 +170,8 @@ class ProgressRing(Gtk.DrawingArea):
         ctx.set_antialias(cairo.ANTIALIAS_BEST)
 
         # Track circle
-        ctx.set_source_rgba(1.0, 1.0, 1.0, 0.20)
+        track_alpha = 0.35 if self._state == 'alert_bright' else 0.20
+        ctx.set_source_rgba(1.0, 1.0, 1.0, track_alpha)
         ctx.set_line_width(stroke_w)
         ctx.arc(cx, cy, radius, 0, 2.0 * math.pi)
         ctx.stroke()
@@ -191,8 +192,12 @@ class ProgressRing(Gtk.DrawingArea):
             ctx.stroke()
             return False
 
-        # Active (sky cyan #38bdf8) or Locked (amber #d29922)
-        if self._state == 'locked':
+        # Active (sky cyan #38bdf8), Locked (amber #d29922), Alert (#ef4444 / #ffffff)
+        if self._state == 'alert_bright':
+            r, g, b = (1.0, 1.0, 1.0)
+        elif self._state == 'alert':
+            r, g, b = (0.937, 0.267, 0.267)
+        elif self._state == 'locked':
             r, g, b = (0.824, 0.600, 0.133)
         else:
             r, g, b = (0.220, 0.741, 0.973)

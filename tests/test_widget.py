@@ -48,7 +48,7 @@ from xattendo_widget.core.calculator import (
     resolve_period_bounds,
 )
 from xattendo_widget.i18n import STRINGS, format_date, format_short_date, is_rtl, normalize_lang, tr
-from xattendo_widget.models import AttendanceDay, AttendancePeriod, LinkedAccountsState, UserConfig
+from xattendo_widget.models import AttendanceDay, AttendancePeriod, LinkedAccountsState, UserConfig, normalize_hex_color, parse_hex_color
 from xattendo_widget.services.account_linker import (
     AccountLinker,
     format_cookie_header,
@@ -77,6 +77,7 @@ from xattendo_widget.services.desktop_entry import (
     quote_desktop_exec_arg,
     resolve_launch_command,
 )
+from xattendo_widget.services.idle_monitor import IdleMonitor, XScreenSaverInfo
 from xattendo_widget.services.session_tracker import (
     SessionTracker,
     compute_session_stats,
@@ -91,12 +92,16 @@ from xattendo_widget.services.update_service import (
     parse_update_manifest,
 )
 from xattendo_widget.services.x11_topbar import (
+    GENERIC_EVENT,
     XI_RAW_BUTTON_PRESS,
     XI_RAW_BUTTON_RELEASE,
+    XI_RAW_KEY_PRESS,
+    XI_RAW_KEY_RELEASE,
     XI_RAW_MOTION,
     XEvent,
     XGenericEventCookie,
     XIRawEvent,
+    X11TopBarInputMonitor,
     set_xi_mask,
 )
 
@@ -235,6 +240,28 @@ class TestXattendoWidget(unittest.TestCase):
                         pill.settings_win.notif_adv_revealer,
                     ):
                         self.assertFalse(rev.get_reveal_child())
+                    self.assertTrue(hasattr(pill.settings_win, 'idle_flash_switch'))
+                    self.assertEqual(
+                        pill.settings_win.idle_flash_switch.get_active(),
+                        pill.config_service.config.idle_flash_enabled,
+                    )
+                    for attr in (
+                        'idle_min_spin',
+                        'idle_sec_spin',
+                        'idle_overlay_switch',
+                        'idle_opacity_scale',
+                        'idle_preview_btn',
+                        '_overlay_color_buttons',
+                    ):
+                        self.assertTrue(hasattr(pill.settings_win, attr))
+                    self.assertEqual(
+                        pill.settings_win.idle_overlay_switch.get_active(),
+                        pill.config_service.config.idle_overlay_enabled,
+                    )
+                    self.assertEqual(
+                        int(round(pill.settings_win.idle_opacity_scale.get_value())),
+                        int(round(pill.config_service.config.idle_overlay_opacity * 100)),
+                    )
                     pill.settings_win.acc_adv_btn.clicked()
                     self.assertTrue(pill.settings_win.acc_adv_revealer.get_reveal_child())
                     self.assertFalse(pill.settings_win.is_modal_open)
@@ -314,6 +341,78 @@ class TestXattendoWidget(unittest.TestCase):
         finally:
             if ctrl_upd.pill is not None:
                 ctrl_upd.pill.cleanup()
+
+        # Pre-lock idle flash simulation smoke test (without mutating user's config.json)
+        ctrl_idle = AppController(simulate='idle')
+        try:
+            pill = ctrl_idle.pill
+            self.assertIsNotNone(pill)
+            self.assertTrue(pill._idle_flashing)
+            self.assertTrue(pill.pill.get_style_context().has_class('idle-warning'))
+            self.assertTrue(pill.pill.get_style_context().has_class('idle-flash-on'))
+            self.assertEqual(pill.ring_widget._state, 'alert_bright')
+            if pill.config_service.config.idle_overlay_enabled:
+                self.assertTrue(pill.idle_overlay.get_visible())
+                self.assertEqual(
+                    pill.idle_overlay._color_hex,
+                    normalize_hex_color(pill.config_service.config.idle_overlay_color),
+                )
+                self.assertAlmostEqual(
+                    pill.idle_overlay._opacity,
+                    pill.config_service.config.idle_overlay_opacity,
+                    places=2,
+                )
+
+            pill._on_idle_flash_step()
+            self.assertFalse(pill.pill.get_style_context().has_class('idle-flash-on'))
+            self.assertEqual(pill.ring_widget._state, 'alert')
+            if pill.config_service.config.idle_overlay_enabled:
+                self.assertFalse(pill.idle_overlay._phase_on)
+
+            # Disabling in config stops flashing and restores base state
+            orig_save = pill.config_service.save
+            orig_flash_en = pill.config_service.config.idle_flash_enabled
+            orig_overlay_en = pill.config_service.config.idle_overlay_enabled
+            orig_hidden = pill._hidden_by_env
+            pill.config_service.save = lambda notify=True: None
+            try:
+                pill.config_service.config.idle_overlay_enabled = False
+                pill._on_config_changed(pill.config_service.config)
+                self.assertFalse(pill.idle_overlay.get_visible())
+
+                pill.config_service.config.idle_flash_enabled = False
+                pill._on_config_changed(pill.config_service.config)
+                self.assertFalse(pill._idle_flashing)
+                self.assertFalse(pill.pill.get_style_context().has_class('idle-warning'))
+                self.assertEqual(pill.ring_widget._state, 'active')
+                self.assertFalse(pill.idle_overlay.get_visible())
+
+                # Re-enable, then verify fullscreen video (_hidden_by_env) still allows overlay when enabled,
+                # while idle_overlay_enabled=False or locked_now=True suppresses it.
+                pill.config_service.config.idle_flash_enabled = True
+                pill.config_service.config.idle_overlay_enabled = True
+                pill._on_config_changed(pill.config_service.config)
+                self.assertTrue(pill._idle_flashing)
+                pill._hidden_by_env = True
+                self.assertTrue(pill._should_idle_flash(locked_now=False))
+                pill.config_service.config.idle_overlay_enabled = False
+                self.assertFalse(pill._should_idle_flash(locked_now=False))
+                pill.config_service.config.idle_overlay_enabled = True
+                pill._hidden_by_env = False
+                self.assertFalse(pill._should_idle_flash(locked_now=True))
+
+                pill.simulate = None
+                pill._on_user_activity()
+                self.assertFalse(pill._idle_flashing)
+                self.assertFalse(pill.idle_overlay.get_visible())
+            finally:
+                pill._hidden_by_env = orig_hidden
+                pill.config_service.config.idle_overlay_enabled = orig_overlay_en
+                pill.config_service.config.idle_flash_enabled = orig_flash_en
+                pill.config_service.save = orig_save
+        finally:
+            if ctrl_idle.pill is not None:
+                ctrl_idle.pill.cleanup()
 
     def test_session_tracker_locks_and_windows(self):
         merged = merge_session_intervals(
@@ -763,6 +862,11 @@ class TestXattendoWidget(unittest.TestCase):
             intra_login='ael-biss',
             attendo_token='tok_xyz',
             show_pill_eta=False,
+            idle_flash_enabled=False,
+            idle_flash_seconds=185,
+            idle_overlay_enabled=False,
+            idle_overlay_color='#38BDF8',
+            idle_overlay_opacity=0.6,
             onboarding_completed=True,
             language='fr',
             period_start_weekday=5,
@@ -777,12 +881,22 @@ class TestXattendoWidget(unittest.TestCase):
         self.assertEqual(restored.intra_login, 'ael-biss')
         self.assertEqual(restored.attendo_token, 'tok_xyz')
         self.assertFalse(restored.show_pill_eta)
+        self.assertFalse(restored.idle_flash_enabled)
+        self.assertEqual(restored.idle_flash_seconds, 185)
+        self.assertFalse(restored.idle_overlay_enabled)
+        self.assertEqual(restored.idle_overlay_color, '#38bdf8')
+        self.assertAlmostEqual(restored.idle_overlay_opacity, 0.6, places=2)
         self.assertTrue(restored.onboarding_completed)
         self.assertEqual(restored.language, 'fr')
         self.assertEqual(restored.period_start_weekday, 5)
         self.assertEqual(restored.cached_period_start, '2026-11-21')
         self.assertEqual(restored.cached_period_end, '2026-11-27')
         self.assertTrue(UserConfig.from_dict({}).show_pill_eta)
+        self.assertTrue(UserConfig.from_dict({}).idle_flash_enabled)
+        self.assertEqual(UserConfig.from_dict({}).idle_flash_seconds, 270)
+        self.assertTrue(UserConfig.from_dict({}).idle_overlay_enabled)
+        self.assertEqual(UserConfig.from_dict({}).idle_overlay_color, '#ef4444')
+        self.assertAlmostEqual(UserConfig.from_dict({}).idle_overlay_opacity, 0.25, places=2)
         self.assertFalse(UserConfig.from_dict({}).onboarding_completed)
         self.assertIsNone(UserConfig.from_dict({}).period_start_weekday)
 
@@ -795,7 +909,15 @@ class TestXattendoWidget(unittest.TestCase):
             'periodStartWeekday': True,
             'cachedPeriodStart': 'not-a-date',
             'cachedPeriodEnd': '2026-11-27T12:00:00Z',
+            'idleFlashSeconds': 1,
+            'idleOverlayOpacity': 2.5,
+            'idleOverlayColor': 'red',
         })
+        self.assertEqual(clamped.idle_flash_seconds, 5)
+        self.assertAlmostEqual(clamped.idle_overlay_opacity, 0.85, places=2)
+        self.assertEqual(clamped.idle_overlay_color, '#ef4444')
+        self.assertEqual(UserConfig.from_dict({'idleFlashSeconds': 99999, 'idleOverlayOpacity': 0.0}).idle_flash_seconds, 3600)
+        self.assertAlmostEqual(UserConfig.from_dict({'idleOverlayOpacity': 0.0}).idle_overlay_opacity, 0.05, places=2)
         self.assertEqual(clamped.refresh_interval_seconds, 30)
         self.assertEqual(clamped.period_target_hours, 200.0)
         self.assertEqual(clamped.pill_display_mode, 'hms')
@@ -827,15 +949,100 @@ class TestXattendoWidget(unittest.TestCase):
         local_u.period_start = '2026-11-26'
         self.assertEqual(compute_current_period_day(local_u, None, today_iso='2026-11-28'), (3, 7, False))
 
+    def test_idle_overlay_color_parsing(self):
+        self.assertEqual(normalize_hex_color('#38BDF8'), '#38bdf8')
+        self.assertEqual(normalize_hex_color('invalid'), '#ef4444')
+        r, g, b = parse_hex_color('#38bdf8')
+        self.assertAlmostEqual(r, 0x38 / 255.0, places=3)
+        self.assertAlmostEqual(g, 0xbd / 255.0, places=3)
+        self.assertAlmostEqual(b, 0xf8 / 255.0, places=3)
+
     def test_x11_topbar_structs_and_masks(self):
         buf = (ctypes.c_ubyte * 4)()
+        set_xi_mask(buf, XI_RAW_KEY_PRESS)
+        set_xi_mask(buf, XI_RAW_KEY_RELEASE)
         set_xi_mask(buf, XI_RAW_BUTTON_PRESS)
         set_xi_mask(buf, XI_RAW_BUTTON_RELEASE)
         set_xi_mask(buf, XI_RAW_MOTION)
+        self.assertTrue(buf[XI_RAW_KEY_PRESS >> 3] & (1 << (XI_RAW_KEY_PRESS & 7)))
+        self.assertTrue(buf[XI_RAW_KEY_RELEASE >> 3] & (1 << (XI_RAW_KEY_RELEASE & 7)))
         self.assertTrue(buf[XI_RAW_BUTTON_PRESS >> 3] & (1 << (XI_RAW_BUTTON_PRESS & 7)))
         self.assertGreaterEqual(ctypes.sizeof(XEvent), 24 * ctypes.sizeof(ctypes.c_long))
         self.assertGreater(ctypes.sizeof(XGenericEventCookie), 0)
         self.assertGreater(ctypes.sizeof(XIRawEvent), 0)
+
+    def test_idle_monitor_and_keyboard_mouse_signals(self):
+        self.assertGreater(ctypes.sizeof(XScreenSaverInfo), 0)
+
+        monitor = IdleMonitor()
+        # 1. Both libXss and record_activity present -> uses min(sys_idle, event_idle)
+        with patch.object(monitor, '_query_xss_idle_seconds', return_value=300.0), \
+             patch.object(monitor, '_query_mutter_idle_seconds', return_value=None):
+            monitor.record_activity(mono_ts=100.0)
+            self.assertAlmostEqual(monitor.get_idle_seconds(now_mono=110.0), 10.0, places=2)
+            self.assertAlmostEqual(monitor.get_idle_seconds(now_mono=500.0), 300.0, places=2)
+
+        # 2. Fallback to Mutter DBus when libXss is unavailable
+        with patch.object(monitor, '_query_xss_idle_seconds', return_value=None), \
+             patch.object(monitor, '_query_mutter_idle_seconds', return_value=275.0):
+            monitor._last_activity_mono = None
+            self.assertAlmostEqual(monitor.get_idle_seconds(now_mono=500.0), 275.0, places=2)
+
+        # 3. X11TopBarInputMonitor fires on_activity on keyboard & mouse events without reading keycodes
+        events = [
+            (XI_RAW_KEY_PRESS, 0),
+            (XI_RAW_KEY_RELEASE, 0),
+            (XI_RAW_MOTION, 0),
+            (XI_RAW_BUTTON_PRESS, 4),  # scroll wheel up
+        ]
+        activity_calls = []
+
+        class _FakeLibX11:
+            def __init__(self, ev_list):
+                self._ev_list = list(ev_list)
+                self._cur = None
+                self.get_data_calls = 0
+
+            def XPending(self, _dpy):
+                return len(self._ev_list)
+
+            def XNextEvent(self, _dpy, ev_ptr):
+                evtype, detail = self._ev_list.pop(0)
+                self._cur = (evtype, detail)
+                ev = ctypes.cast(ev_ptr, ctypes.POINTER(XEvent)).contents
+                ev.type = GENERIC_EVENT
+                ev.xcookie.extension = 131
+                ev.xcookie.evtype = evtype
+
+            def XGetEventData(self, _dpy, cookie_ptr):
+                self.get_data_calls += 1
+                raw = XIRawEvent()
+                raw.detail = self._cur[1]
+                self._raw_ref = raw
+                cookie = ctypes.cast(cookie_ptr, ctypes.POINTER(XGenericEventCookie)).contents
+                cookie.data = ctypes.cast(ctypes.pointer(raw), ctypes.c_void_p).value
+                return 1
+
+            def XFreeEventData(self, _dpy, _cookie_ptr):
+                return None
+
+        for ev_item in events:
+            fake_x11 = _FakeLibX11([ev_item])
+            top_mon = X11TopBarInputMonitor(
+                on_button_press=lambda *_a: None,
+                on_button_release=lambda *_a: None,
+                on_motion=lambda *_a: None,
+                on_activity=lambda: activity_calls.append(ev_item[0]),
+            )
+            top_mon._dpy = 1
+            top_mon._xi_opcode = 131
+            top_mon._libx11 = fake_x11
+            with patch.object(top_mon, 'query_pointer', return_value=(10, 10, 0)):
+                top_mon._on_x11_io(None, 0)
+            if ev_item[0] in (XI_RAW_KEY_PRESS, XI_RAW_KEY_RELEASE):
+                self.assertEqual(fake_x11.get_data_calls, 0)
+
+        self.assertEqual(activity_calls, [XI_RAW_KEY_PRESS, XI_RAW_KEY_RELEASE, XI_RAW_MOTION, XI_RAW_BUTTON_PRESS])
 
     def test_web_login_cookie_header_and_browser_order(self):
         hdr = format_cookie_header([

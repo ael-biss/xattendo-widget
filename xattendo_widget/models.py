@@ -2,17 +2,44 @@
 
 from dataclasses import dataclass, field
 import datetime
-from typing import Dict, List, Optional
+import re
+from typing import Dict, List, Optional, Tuple
 
 from xattendo_widget.constants import (
     DEFAULT_ALMOST_GOAL_MINUTES,
+    DEFAULT_IDLE_FLASH_SECONDS,
+    DEFAULT_IDLE_OVERLAY_COLOR,
+    DEFAULT_IDLE_OVERLAY_OPACITY,
     DEFAULT_PERIOD_TARGET_HOURS,
     DEFAULT_REFRESH_INTERVAL,
+    MAX_IDLE_FLASH_SECONDS,
+    MAX_IDLE_OVERLAY_OPACITY,
+    MIN_IDLE_FLASH_SECONDS,
+    MIN_IDLE_OVERLAY_OPACITY,
 )
 from xattendo_widget.i18n import normalize_lang
 
 VALID_PILL_MODES = ('hms', 'hours', 'period_pct')
 VALID_BROWSERS = ('auto', 'brave', 'firefox', 'chrome', 'none')
+_HEX_COLOR_RE = re.compile(r'^#[0-9a-fA-F]{6}$')
+
+
+def normalize_hex_color(raw: object, default: str = DEFAULT_IDLE_OVERLAY_COLOR) -> str:
+    """Validate #rrggbb hex color string and return lowercase normalized value."""
+    if isinstance(raw, str):
+        text = raw.strip()
+        if _HEX_COLOR_RE.match(text):
+            return text.lower()
+    return default
+
+
+def parse_hex_color(hex_color: str) -> Tuple[float, float, float]:
+    """Convert a #rrggbb hex string into normalized (r, g, b) floats in [0.0, 1.0]."""
+    clean = normalize_hex_color(hex_color, DEFAULT_IDLE_OVERLAY_COLOR)
+    r = int(clean[1:3], 16) / 255.0
+    g = int(clean[3:5], 16) / 255.0
+    b = int(clean[5:7], 16) / 255.0
+    return (r, g, b)
 
 
 @dataclass
@@ -34,6 +61,11 @@ class UserConfig:
     top_bar_x: Optional[int] = None
     position_locked: bool = False
     show_pill_eta: bool = True
+    idle_flash_enabled: bool = True
+    idle_flash_seconds: int = DEFAULT_IDLE_FLASH_SECONDS
+    idle_overlay_enabled: bool = True
+    idle_overlay_color: str = DEFAULT_IDLE_OVERLAY_COLOR
+    idle_overlay_opacity: float = DEFAULT_IDLE_OVERLAY_OPACITY
     onboarding_completed: bool = False
     language: str = 'en'
     period_start_weekday: Optional[int] = None
@@ -59,6 +91,11 @@ class UserConfig:
             'topBarX': self.top_bar_x,
             'positionLocked': self.position_locked,
             'showPillEta': self.show_pill_eta,
+            'idleFlashEnabled': self.idle_flash_enabled,
+            'idleFlashSeconds': self.idle_flash_seconds,
+            'idleOverlayEnabled': self.idle_overlay_enabled,
+            'idleOverlayColor': normalize_hex_color(self.idle_overlay_color),
+            'idleOverlayOpacity': round(float(self.idle_overlay_opacity), 2),
             'onboardingCompleted': self.onboarding_completed,
             'language': normalize_lang(self.language),
             'periodStartWeekday': self.period_start_weekday,
@@ -116,6 +153,20 @@ class UserConfig:
             except ValueError:
                 return ''
 
+        try:
+            raw_idle_sec = data.get('idleFlashSeconds', DEFAULT_IDLE_FLASH_SECONDS)
+            idle_sec = int(raw_idle_sec) if not isinstance(raw_idle_sec, bool) else DEFAULT_IDLE_FLASH_SECONDS
+        except (TypeError, ValueError):
+            idle_sec = DEFAULT_IDLE_FLASH_SECONDS
+        idle_sec = max(MIN_IDLE_FLASH_SECONDS, min(MAX_IDLE_FLASH_SECONDS, idle_sec))
+
+        try:
+            raw_opacity = data.get('idleOverlayOpacity', DEFAULT_IDLE_OVERLAY_OPACITY)
+            overlay_opacity = float(raw_opacity) if not isinstance(raw_opacity, bool) else DEFAULT_IDLE_OVERLAY_OPACITY
+        except (TypeError, ValueError):
+            overlay_opacity = DEFAULT_IDLE_OVERLAY_OPACITY
+        overlay_opacity = round(max(MIN_IDLE_OVERLAY_OPACITY, min(MAX_IDLE_OVERLAY_OPACITY, overlay_opacity)), 2)
+
         return cls(
             refresh_interval_seconds=refresh_sec,
             pill_display_mode=mode,
@@ -134,6 +185,11 @@ class UserConfig:
             top_bar_x=tbx if isinstance(tbx, int) else None,
             position_locked=bool(data.get('positionLocked', False)),
             show_pill_eta=bool(data.get('showPillEta', True)),
+            idle_flash_enabled=bool(data.get('idleFlashEnabled', True)),
+            idle_flash_seconds=idle_sec,
+            idle_overlay_enabled=bool(data.get('idleOverlayEnabled', True)),
+            idle_overlay_color=normalize_hex_color(data.get('idleOverlayColor')),
+            idle_overlay_opacity=overlay_opacity,
             onboarding_completed=bool(data.get('onboardingCompleted', False)),
             language=normalize_lang(data.get('language', 'en')),
             period_start_weekday=period_wd,
