@@ -12,7 +12,15 @@ gi.require_version('Gtk', '3.0')
 gi.require_version('Gdk', '3.0')
 from gi.repository import Gdk, GLib, Gtk
 
-from xattendo_widget.constants import APP_NAME, IDLE_FLASH_INTERVAL_MS
+from xattendo_widget.constants import (
+    APP_NAME,
+    DEFAULT_IDLE_OVERLAY_POS_X,
+    DEFAULT_IDLE_OVERLAY_POS_Y,
+    DEFAULT_IDLE_OVERLAY_SIZE_PCT,
+    DEFAULT_SOUND_PRESET,
+    IDLE_FLASH_INTERVAL_MS,
+    IDLE_SOUND_REPEAT_SECONDS,
+)
 from xattendo_widget.core.calculator import (
     build_simulated_local_and_linked,
     calculate_daily_average_target,
@@ -22,6 +30,7 @@ from xattendo_widget.core.calculator import (
     format_compact_hours,
     format_eta_clock,
     format_hms,
+    is_date_skipped,
     merge_period_progress,
     resolve_period_bounds,
 )
@@ -32,6 +41,7 @@ from xattendo_widget.services.config_service import ConfigService
 from xattendo_widget.services.desktop_entry import ensure_desktop_entry
 from xattendo_widget.services.idle_monitor import IdleMonitor
 from xattendo_widget.services.session_tracker import SessionTracker
+from xattendo_widget.services.sound_service import SoundService
 from xattendo_widget.services.system_service import SystemService
 from xattendo_widget.services.update_service import UpdateInfo, UpdateService
 from xattendo_widget.services.x11_topbar import (
@@ -64,6 +74,7 @@ class PillWindow(Gtk.Window):
         initial_triggered_events: Optional[Set[str]] = None,
         check_updates: bool = True,
         idle_monitor: Optional[IdleMonitor] = None,
+        sound_service: Optional[SoundService] = None,
     ) -> None:
         self._top_bar_mode = bool(config_service.config.top_bar_mode) and is_x11_session()
         win_type = Gtk.WindowType.POPUP if self._top_bar_mode else Gtk.WindowType.TOPLEVEL
@@ -74,6 +85,7 @@ class PillWindow(Gtk.Window):
         self.account_linker = account_linker
         self.system_service = system_service
         self.update_service = update_service or UpdateService()
+        self.sound_service = sound_service or SoundService()
         self.simulate = simulate
         self.on_top_bar_mode_changed = on_top_bar_mode_changed
 
@@ -86,6 +98,7 @@ class PillWindow(Gtk.Window):
         self._idle_flashing: bool = False
         self._idle_flash_phase: bool = False
         self._flash_source_id: Optional[int] = None
+        self._last_idle_sound_mono: float = 0.0
         self._ring_base_fraction: float = 0.0
         self._ring_base_state: str = 'active'
         self.idle_overlay = IdleFlashOverlay()
@@ -204,6 +217,7 @@ class PillWindow(Gtk.Window):
             on_open_guide=lambda: self.onboarding_win.open_guide(0),
             on_clear_cookies_and_sync=self.clear_cookies_and_sync,
             on_preview_idle_overlay=self._preview_idle_overlay,
+            on_test_sound=lambda vol, preset=DEFAULT_SOUND_PRESET: self.sound_service.play_preview(vol, kind=preset),
         )
         self.history_win = HistoryWindow(
             config_service=self.config_service,
@@ -211,7 +225,7 @@ class PillWindow(Gtk.Window):
         )
         self.popup_win = PopupWindow(
             config_service=self.config_service,
-            on_open_settings=lambda: self.settings_win.open_window(self.linked_state),
+            on_open_settings=lambda: self.settings_win.open_window(self.linked_state, self._current_local_for_ui()),
             on_open_history=lambda: self.history_win.open_window(self._current_local_for_ui(), self.linked_state),
             on_open_url=self.system_service.open_url,
             on_refresh=self.sync_accounts,
@@ -667,7 +681,7 @@ class PillWindow(Gtk.Window):
                 return
             self.popup_win.hide()
             self.history_win.hide()
-            self.settings_win.open_window(self.linked_state)
+            self.settings_win.open_window(self.linked_state, self._current_local_for_ui())
 
     def _finish_raw_drag(self, button: int) -> None:
         was_moved = self._raw_drag_moved
@@ -749,7 +763,7 @@ class PillWindow(Gtk.Window):
                 return True
             self.popup_win.hide()
             self.history_win.hide()
-            self.settings_win.open_window(self.linked_state)
+            self.settings_win.open_window(self.linked_state, self._current_local_for_ui())
             return True
         return False
 
@@ -844,7 +858,7 @@ class PillWindow(Gtk.Window):
         lang = cfg.language
         today_iso = campus_today().isoformat()
 
-        if daily.daily_target_seconds > 0:
+        if not daily.is_off_day and daily.daily_target_seconds > 0:
             daily_target_str = format_compact_hours(daily.daily_target_seconds)
             if daily.done and cfg.goal_reached_notify:
                 key = f'{today_iso}-daily-done'
@@ -898,8 +912,15 @@ class PillWindow(Gtk.Window):
 
     # --- Pre-Lock Idle Flash ---
 
-    def _preview_idle_overlay(self, color_hex: str, opacity: float) -> None:
-        self.idle_overlay.preview(color_hex, opacity)
+    def _preview_idle_overlay(
+        self,
+        color_hex: str,
+        opacity: float,
+        size_pct: int = DEFAULT_IDLE_OVERLAY_SIZE_PCT,
+        pos_x: float = DEFAULT_IDLE_OVERLAY_POS_X,
+        pos_y: float = DEFAULT_IDLE_OVERLAY_POS_Y,
+    ) -> None:
+        self.idle_overlay.preview(color_hex, opacity, size_pct=size_pct, pos_x=pos_x, pos_y=pos_y)
 
     def _idle_flash_threshold_seconds(self) -> float:
         return float(self.config_service.config.idle_flash_seconds)
@@ -914,6 +935,12 @@ class PillWindow(Gtk.Window):
     def _should_idle_flash(self, locked_now: bool) -> bool:
         cfg = self.config_service.config
         if not cfg.idle_flash_enabled or locked_now:
+            return False
+        if self.simulate != 'idle' and cfg.silence_idle_on_off_days and is_date_skipped(
+            campus_today(),
+            cfg.off_weekdays,
+            cfg.skipped_dates,
+        ):
             return False
         if self._x11_monitor is not None and self._x11_monitor.screensaver_active:
             return False
@@ -944,9 +971,23 @@ class PillWindow(Gtk.Window):
                 cfg.idle_overlay_color,
                 cfg.idle_overlay_opacity,
                 self._idle_flash_phase,
+                size_pct=cfg.idle_overlay_size_pct,
+                pos_x=cfg.idle_overlay_pos_x,
+                pos_y=cfg.idle_overlay_pos_y,
             )
         else:
             self.idle_overlay.hide_flash()
+
+    def _maybe_play_idle_sound(self) -> None:
+        if self.simulate == 'idle':
+            return
+        cfg = self.config_service.config
+        if not cfg.sound_enabled:
+            return
+        now_mono = time.monotonic()
+        if (now_mono - self._last_idle_sound_mono) >= IDLE_SOUND_REPEAT_SECONDS:
+            if self.sound_service.play_alert(cfg.sound_enabled, cfg.sound_volume, kind=cfg.sound_preset):
+                self._last_idle_sound_mono = now_mono
 
     def _start_idle_flash(self) -> None:
         if self._idle_flashing:
@@ -954,6 +995,7 @@ class PillWindow(Gtk.Window):
         self._idle_flashing = True
         self._idle_flash_phase = True
         self._apply_idle_flash_visuals()
+        self._maybe_play_idle_sound()
         if self._flash_source_id is None:
             self._flash_source_id = GLib.timeout_add(IDLE_FLASH_INTERVAL_MS, self._on_idle_flash_step)
 
@@ -965,6 +1007,7 @@ class PillWindow(Gtk.Window):
             return
         self._idle_flashing = False
         self._idle_flash_phase = False
+        self._last_idle_sound_mono = 0.0
         self._apply_idle_flash_visuals()
 
     def _on_idle_flash_step(self) -> bool:
@@ -979,6 +1022,7 @@ class PillWindow(Gtk.Window):
             return False
         self._idle_flash_phase = not self._idle_flash_phase
         self._apply_idle_flash_visuals()
+        self._maybe_play_idle_sound()
         return True
 
     def _on_user_activity(self) -> None:
@@ -1027,6 +1071,12 @@ class PillWindow(Gtk.Window):
             self.linked_state,
             today_net,
             fallback_target_hours=cfg.period_target_hours,
+            manual_daily_target_enabled=cfg.manual_daily_target_enabled,
+            manual_daily_target_minutes=cfg.manual_daily_target_minutes,
+            off_weekdays=cfg.off_weekdays,
+            skipped_dates=cfg.skipped_dates,
+            manual_daily_targets=cfg.manual_daily_targets,
+            skip_off_days_in_period=cfg.skip_off_days_in_period,
         )
         p_net, target_h, p_start, _p_end, pct, _left_h = merge_period_progress(
             local.period.net_seconds,
@@ -1040,11 +1090,20 @@ class PillWindow(Gtk.Window):
         ctx = self.pill.get_style_context()
         ctx.remove_class('goal-reached')
         ctx.remove_class('locked-mode')
+        ctx.remove_class('off-day-mode')
         ctx.remove_class('update-required')
 
         locked_now = bool(local.current_session and local.current_session.locked_now)
 
-        if daily.done:
+        if daily.is_off_day:
+            self._ring_base_fraction = 1.0
+            self._ring_base_state = 'off'
+            ctx.add_class('off-day-mode')
+            self.ring_widget.set_state(1.0, 'off')
+            self.name_lbl.set_text(tr(lang, 'pill_off'))
+            self.name_lbl.show()
+            self.sep_lbl.show()
+        elif daily.done:
             self._ring_base_fraction = 1.0
             self._ring_base_state = 'done'
             ctx.add_class('goal-reached')
@@ -1075,11 +1134,11 @@ class PillWindow(Gtk.Window):
             self.time_lbl.set_text(format_hms(today_net))
 
         # Track live daily-goal completion timestamp and display finish time on pill
-        if self._was_daily_done is False and daily.done:
+        if not daily.is_off_day and self._was_daily_done is False and daily.done:
             self._daily_done_at_str = campus_now().strftime('%H:%M')
-        elif not daily.done:
+        elif not daily.done or daily.is_off_day:
             self._daily_done_at_str = None
-        self._was_daily_done = daily.done
+        self._was_daily_done = daily.done if not daily.is_off_day else None
 
         if self._pending_update is not None:
             ctx.add_class('update-required')
@@ -1087,6 +1146,9 @@ class PillWindow(Gtk.Window):
             self.eta_lbl.set_text(tr(lang, 'pill_update_badge', version=f'v{ver_clean}'))
             self.eta_lbl.show()
             self.pill.set_tooltip_text(tr(lang, 'notif_force_update_body', version=f'v{ver_clean}'))
+        elif daily.is_off_day:
+            self.eta_lbl.hide()
+            self.pill.set_tooltip_text(tr(lang, 'pace_off_day_text'))
         elif cfg.show_pill_eta and not daily.done and not locked_now and daily.daily_target_seconds > 0:
             eta_str = format_eta_clock(local.now_ts, daily.remaining_today_seconds)
             self.eta_lbl.set_text(f'→ {eta_str}')

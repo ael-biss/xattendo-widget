@@ -27,6 +27,8 @@ from xattendo_widget.constants import (
     DESKTOP_ENTRY_FILE,
     DONE_ICON_PATH,
     GITHUB_REPO_URL,
+    PIN_ICON_PATH,
+    RELOAD_ICON_PATH,
 )
 from xattendo_widget.core.calculator import (
     attendo_period_bounds,
@@ -39,6 +41,7 @@ from xattendo_widget.core.calculator import (
     clip_and_merge_intervals,
     compute_current_period_day,
     compute_effective_today_metrics,
+    compute_period_skipped_indices,
     format_compact_hours,
     format_dec_hours,
     format_eta_clock,
@@ -49,6 +52,7 @@ from xattendo_widget.core.calculator import (
 )
 from xattendo_widget.i18n import STRINGS, format_date, format_short_date, is_rtl, normalize_lang, tr
 from xattendo_widget.models import AttendanceDay, AttendancePeriod, LinkedAccountsState, UserConfig, normalize_hex_color, parse_hex_color
+from xattendo_widget.services.sound_service import SoundService, build_alert_wav_bytes, clamp_sound_volume
 from xattendo_widget.services.account_linker import (
     AccountLinker,
     format_cookie_header,
@@ -117,7 +121,14 @@ def _encrypt_chromium_cookie(plaintext: bytes, secret: bytes = b'peanuts') -> by
 
 class TestXattendoWidget(unittest.TestCase):
     def test_assets_exist_and_palettes_distinct(self):
-        for path in (DEFAULT_ICON_PATH, DONE_ICON_PATH, ALERT_ICON_PATH, AUTHOR_AVATAR_PATH):
+        for path in (
+            DEFAULT_ICON_PATH,
+            DONE_ICON_PATH,
+            ALERT_ICON_PATH,
+            PIN_ICON_PATH,
+            RELOAD_ICON_PATH,
+            AUTHOR_AVATAR_PATH,
+        ):
             self.assertTrue(os.path.exists(path), f'{path} missing')
 
         with open(AUTHOR_AVATAR_PATH, 'rb') as f:
@@ -181,6 +192,13 @@ class TestXattendoWidget(unittest.TestCase):
             try:
                 pill = ctrl.pill
                 self.assertIsNotNone(pill)
+                cfg = pill.config_service.config
+                cfg.manual_daily_target_enabled = False
+                cfg.off_weekdays = []
+                cfg.skipped_dates = []
+                cfg.pill_display_mode = 'time'
+                cfg.show_daily_finish_on_pill = True
+                pill._on_tick()
                 self.assertEqual(pill.popup_win.version_lbl.get_text(), f'v{__version__}')
                 self.assertIsInstance(pill.popup_win.pin_icon, HeaderIcon)
                 self.assertIsInstance(pill.popup_win.refresh_icon, HeaderIcon)
@@ -236,10 +254,15 @@ class TestXattendoWidget(unittest.TestCase):
                         self.assertFalse(hasattr(pill.settings_win, removed))
                     for rev in (
                         pill.settings_win.acc_adv_revealer,
-                        pill.settings_win.disp_adv_revealer,
                         pill.settings_win.notif_adv_revealer,
                     ):
                         self.assertFalse(rev.get_reveal_child())
+                    self.assertEqual(set(pill.settings_win._tab_buttons.keys()), {'general', 'goals', 'alerts', 'about'})
+                    for tab_name in ('general', 'goals', 'alerts', 'about'):
+                        pill.settings_win._switch_tab(tab_name)
+                        self.assertEqual(pill.settings_win.settings_stack.get_visible_child_name(), tab_name)
+                    pill.settings_win._switch_tab('general')
+
                     self.assertTrue(hasattr(pill.settings_win, 'idle_flash_switch'))
                     self.assertEqual(
                         pill.settings_win.idle_flash_switch.get_active(),
@@ -250,10 +273,39 @@ class TestXattendoWidget(unittest.TestCase):
                         'idle_sec_spin',
                         'idle_overlay_switch',
                         'idle_opacity_scale',
+                        'idle_overlay_size_scale',
+                        'overlay_size_preview',
+                        '_overlay_size_preset_buttons',
                         'idle_preview_btn',
                         '_overlay_color_buttons',
+                        'default_target_stepper',
+                        'day_target_stepper',
+                        '_target_mode_buttons',
+                        '_goal_day_tiles',
+                        'day_off_switch',
+                        'skip_off_in_period_switch',
+                        'silence_idle_off_days_switch',
+                        'goals_summary_lbl',
+                        'sound_switch',
+                        'sound_preset_combo',
+                        'sound_volume_scale',
+                        'sound_test_btn',
                     ):
                         self.assertTrue(hasattr(pill.settings_win, attr))
+                    self.assertEqual(set(pill.settings_win._goal_day_tiles.keys()), {0, 1, 2, 3, 4, 5, 6})
+                    self.assertEqual(set(pill.settings_win._target_mode_buttons.keys()), {'auto', 'manual'})
+                    self.assertEqual(set(pill.settings_win._overlay_size_preset_buttons.keys()), {'small', 'medium', 'large', 'full'})
+                    from gi.repository import Gtk as _Gtk
+                    self.assertEqual(pill.popup_win.pin_icon.get_halign(), _Gtk.Align.CENTER)
+                    self.assertEqual(pill.popup_win.pin_icon.get_valign(), _Gtk.Align.CENTER)
+                    self.assertEqual(pill.popup_win.refresh_icon.get_halign(), _Gtk.Align.CENTER)
+                    self.assertEqual(pill.popup_win.refresh_icon.get_valign(), _Gtk.Align.CENTER)
+                    self.assertIsNotNone(pill.popup_win.pin_icon._svg_pixbuf)
+                    self.assertGreaterEqual(pill.popup_win.pin_icon._svg_pixbuf.get_width(), 48)
+                    self.assertIsNotNone(pill.popup_win.refresh_icon._svg_pixbuf)
+                    self.assertGreaterEqual(pill.popup_win.refresh_icon._svg_pixbuf.get_width(), 48)
+                    self.assertIsNotNone(pill.popup_win.pin_icon._rsvg_handle)
+                    self.assertIsNotNone(pill.popup_win.refresh_icon._rsvg_handle)
                     self.assertEqual(
                         pill.settings_win.idle_overlay_switch.get_active(),
                         pill.config_service.config.idle_overlay_enabled,
@@ -261,6 +313,18 @@ class TestXattendoWidget(unittest.TestCase):
                     self.assertEqual(
                         int(round(pill.settings_win.idle_opacity_scale.get_value())),
                         int(round(pill.config_service.config.idle_overlay_opacity * 100)),
+                    )
+                    self.assertEqual(
+                        int(round(pill.settings_win.idle_overlay_size_scale.get_value())),
+                        pill.config_service.config.idle_overlay_size_pct,
+                    )
+                    self.assertEqual(
+                        pill.settings_win.sound_switch.get_active(),
+                        pill.config_service.config.sound_enabled,
+                    )
+                    self.assertEqual(
+                        int(round(pill.settings_win.sound_volume_scale.get_value())),
+                        pill.config_service.config.sound_volume,
                     )
                     pill.settings_win.acc_adv_btn.clicked()
                     self.assertTrue(pill.settings_win.acc_adv_revealer.get_reveal_child())
@@ -571,7 +635,7 @@ class TestXattendoWidget(unittest.TestCase):
         self.assertEqual(locked_u, local.today.locked_seconds)
 
     def test_session_tracker_merges_sqlite_day_locks_without_double_count(self):
-        now_ts = time.time()
+        now_ts = datetime.datetime.now().replace(hour=14, minute=0, second=0, microsecond=0).timestamp()
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
             shared_db = tmp_path / 'locks.sqlite3'
@@ -862,7 +926,7 @@ class TestXattendoWidget(unittest.TestCase):
             intra_login='ael-biss',
             attendo_token='tok_xyz',
             show_pill_eta=False,
-            idle_flash_enabled=False,
+            idle_flash_enabled=True,
             idle_flash_seconds=185,
             idle_overlay_enabled=False,
             idle_overlay_color='#38BDF8',
@@ -881,7 +945,7 @@ class TestXattendoWidget(unittest.TestCase):
         self.assertEqual(restored.intra_login, 'ael-biss')
         self.assertEqual(restored.attendo_token, 'tok_xyz')
         self.assertFalse(restored.show_pill_eta)
-        self.assertFalse(restored.idle_flash_enabled)
+        self.assertTrue(restored.idle_flash_enabled)
         self.assertEqual(restored.idle_flash_seconds, 185)
         self.assertFalse(restored.idle_overlay_enabled)
         self.assertEqual(restored.idle_overlay_color, '#38bdf8')
@@ -892,7 +956,8 @@ class TestXattendoWidget(unittest.TestCase):
         self.assertEqual(restored.cached_period_start, '2026-11-21')
         self.assertEqual(restored.cached_period_end, '2026-11-27')
         self.assertTrue(UserConfig.from_dict({}).show_pill_eta)
-        self.assertTrue(UserConfig.from_dict({}).idle_flash_enabled)
+        self.assertFalse(UserConfig().idle_flash_enabled)
+        self.assertFalse(UserConfig.from_dict({}).idle_flash_enabled)
         self.assertEqual(UserConfig.from_dict({}).idle_flash_seconds, 270)
         self.assertTrue(UserConfig.from_dict({}).idle_overlay_enabled)
         self.assertEqual(UserConfig.from_dict({}).idle_overlay_color, '#ef4444')
@@ -916,7 +981,7 @@ class TestXattendoWidget(unittest.TestCase):
         self.assertEqual(clamped.idle_flash_seconds, 5)
         self.assertAlmostEqual(clamped.idle_overlay_opacity, 0.85, places=2)
         self.assertEqual(clamped.idle_overlay_color, '#ef4444')
-        self.assertEqual(UserConfig.from_dict({'idleFlashSeconds': 99999, 'idleOverlayOpacity': 0.0}).idle_flash_seconds, 3600)
+        self.assertEqual(UserConfig.from_dict({'idleFlashSeconds': 99999, 'idleOverlayOpacity': 0.0}).idle_flash_seconds, 300)
         self.assertAlmostEqual(UserConfig.from_dict({'idleOverlayOpacity': 0.0}).idle_overlay_opacity, 0.05, places=2)
         self.assertEqual(clamped.refresh_interval_seconds, 30)
         self.assertEqual(clamped.period_target_hours, 200.0)
@@ -1488,6 +1553,351 @@ class TestXattendoWidget(unittest.TestCase):
             PillWindow.quit_app(_DummyPill(simulate='done'))
             mock_ensure.assert_not_called()
             mock_quit.assert_called_once_with()
+
+    def test_manual_daily_target_and_skip_off_days(self):
+        local, linked = build_simulated_local_and_linked('active')
+        # Set explicit Mon..Sun period starting 2026-11-23 (Mon) to 2026-11-29 (Sun)
+        p_start = '2026-11-23'
+        p_end = '2026-11-29'
+        linked.current_period = AttendancePeriod(
+            label='Current period',
+            start=p_start,
+            end=p_end,
+            total=12.0,
+            days=[
+                AttendanceDay('2026-11-23', 6.0, True),
+                AttendanceDay('2026-11-24', 6.0, True),
+            ],
+        )
+        # Today = Wed 2026-11-25. Remaining = 30 - 12 = 18h across Wed..Sun (5 days).
+        # Skipping Sat (5) and Sun (6) -> 3 active days left (Wed, Thu, Fri) -> 18h / 3 = 6h/day
+        d_skip_wknd = calculate_daily_average_target(
+            local,
+            linked,
+            3.0 * 3600.0,
+            today_iso='2026-11-25',
+            off_weekdays=[5, 6],
+        )
+        self.assertFalse(d_skip_wknd.is_off_day)
+        self.assertFalse(d_skip_wknd.is_manual_target)
+        self.assertEqual(d_skip_wknd.remaining_days, 3)
+        self.assertAlmostEqual(d_skip_wknd.daily_target_seconds, 6.0 * 3600.0, places=1)
+        self.assertAlmostEqual(d_skip_wknd.fraction, 0.5, places=2)
+        self.assertFalse(d_skip_wknd.done)
+
+        # Skipping Thursday as an explicit date too -> only Wed & Fri left -> 18h / 2 = 9h/day
+        d_skip_extra = calculate_daily_average_target(
+            local,
+            linked,
+            3.0 * 3600.0,
+            today_iso='2026-11-25',
+            off_weekdays=[5, 6],
+            skipped_dates=['2026-11-26'],
+        )
+        self.assertEqual(d_skip_extra.remaining_days, 2)
+        self.assertAlmostEqual(d_skip_extra.daily_target_seconds, 9.0 * 3600.0, places=1)
+
+        # Today is Saturday (off weekday) -> is_off_day=True, daily_target_seconds=0, done=True
+        d_today_off = calculate_daily_average_target(
+            local,
+            linked,
+            1.0 * 3600.0,
+            today_iso='2026-11-28',
+            off_weekdays=[5, 6],
+        )
+        self.assertTrue(d_today_off.is_off_day)
+        self.assertEqual(d_today_off.daily_target_seconds, 0.0)
+        self.assertTrue(d_today_off.done)
+
+        # Manual daily target overrides auto calculation (e.g. 4h 30m = 270m) on active day
+        d_manual = calculate_daily_average_target(
+            local,
+            linked,
+            2.25 * 3600.0,
+            today_iso='2026-11-25',
+            manual_daily_target_enabled=True,
+            manual_daily_target_minutes=270,
+            off_weekdays=[5, 6],
+        )
+        self.assertTrue(d_manual.is_manual_target)
+        self.assertFalse(d_manual.is_off_day)
+        self.assertAlmostEqual(d_manual.daily_target_seconds, 4.5 * 3600.0, places=1)
+        self.assertAlmostEqual(d_manual.fraction, 0.5, places=2)
+        self.assertFalse(d_manual.done)
+
+        # Per-day manual target override (Wednesday=2 -> 360m = 6h, overrides default 270m)
+        d_per_day = calculate_daily_average_target(
+            local,
+            linked,
+            3.0 * 3600.0,
+            today_iso='2026-11-25',
+            manual_daily_target_enabled=True,
+            manual_daily_target_minutes=270,
+            manual_daily_targets={2: 360},
+            off_weekdays=[5, 6],
+        )
+        self.assertTrue(d_per_day.is_manual_target)
+        self.assertAlmostEqual(d_per_day.daily_target_seconds, 6.0 * 3600.0, places=1)
+        self.assertAlmostEqual(d_per_day.fraction, 0.5, places=2)
+
+        # skip_off_days_in_period=False keeps full 5 calendar days (Wed..Sun) -> 18h / 5 = 3.6h/day
+        d_no_skip_period = calculate_daily_average_target(
+            local,
+            linked,
+            1.8 * 3600.0,
+            today_iso='2026-11-25',
+            off_weekdays=[5, 6],
+            skip_off_days_in_period=False,
+        )
+        self.assertEqual(d_no_skip_period.remaining_days, 5)
+        self.assertAlmostEqual(d_no_skip_period.daily_target_seconds, 3.6 * 3600.0, places=1)
+
+        # Period skipped indices helper (Mon=0..Sun=6 -> Sat=5, Sun=6, Thu=3)
+        self.assertEqual(
+            compute_period_skipped_indices(p_start, off_weekdays=[5, 6], skipped_dates=['2026-11-26']),
+            {3, 5, 6},
+        )
+
+        # Open Attendo period where cp.end is only the last logged day so far (2026-12-03..2026-12-04, today=2026-12-05)
+        linked_open = LinkedAccountsState(
+            attendo_linked=True,
+            target_hours=30.0,
+            current_period=AttendancePeriod(
+                label='Current period',
+                start='2026-12-03',
+                end='2026-12-04',
+                total=6.167,
+                days=[
+                    AttendanceDay('2026-12-03', 3.0, True),
+                    AttendanceDay('2026-12-04', 3.167, True),
+                ],
+            ),
+        )
+        d_open_no_off = calculate_daily_average_target(
+            local,
+            linked_open,
+            0.0,
+            today_iso='2026-12-05',
+        )
+        self.assertEqual(d_open_no_off.remaining_days, 5)
+        self.assertAlmostEqual(d_open_no_off.remaining_period_hours, 23.833, places=2)
+        self.assertAlmostEqual(d_open_no_off.daily_target_seconds, (23.833 / 5.0) * 3600.0, places=0)
+
+        # Sat (2026-12-05) & Sun (2026-12-06) off -> Sat is off day, 3 working days (Mon, Tue, Wed)
+        d_open_sat_off = calculate_daily_average_target(
+            local,
+            linked_open,
+            0.0,
+            today_iso='2026-12-05',
+            off_weekdays=[5, 6],
+            skip_off_days_in_period=True,
+        )
+        self.assertTrue(d_open_sat_off.is_off_day)
+        self.assertEqual(d_open_sat_off.remaining_days, 3)
+
+        # On Mon 2026-12-07 with Wed (2) off -> 4 working days instead of 5
+        d_open_mon = calculate_daily_average_target(
+            local,
+            linked_open,
+            0.0,
+            today_iso='2026-12-07',
+            off_weekdays=[2],
+            skip_off_days_in_period=True,
+        )
+        self.assertFalse(d_open_mon.is_off_day)
+        self.assertEqual(d_open_mon.remaining_days, 4)
+
+    def test_new_config_fields_roundtrip_and_clamping(self):
+        defaults = UserConfig.from_dict({})
+        self.assertFalse(defaults.manual_daily_target_enabled)
+        self.assertEqual(defaults.manual_daily_target_minutes, 240)
+        self.assertEqual(defaults.manual_daily_targets, {})
+        self.assertEqual(defaults.off_weekdays, [])
+        self.assertEqual(defaults.skipped_dates, [])
+        self.assertTrue(defaults.skip_off_days_in_period)
+        self.assertTrue(defaults.silence_idle_on_off_days)
+        self.assertEqual(defaults.idle_overlay_size_pct, 100)
+        self.assertAlmostEqual(defaults.idle_overlay_pos_x, 0.5, places=2)
+        self.assertAlmostEqual(defaults.idle_overlay_pos_y, 0.5, places=2)
+        self.assertFalse(defaults.sound_enabled)
+        self.assertEqual(defaults.sound_volume, 50)
+        self.assertEqual(defaults.sound_preset, 'soft_chime')
+
+        cfg = UserConfig(
+            manual_daily_target_enabled=True,
+            manual_daily_target_minutes=330,
+            manual_daily_targets={2: 360, 4: 240},
+            off_weekdays=[6, 5, 5],
+            skipped_dates=['2026-11-26'],
+            skip_off_days_in_period=False,
+            silence_idle_on_off_days=False,
+            idle_overlay_size_pct=65,
+            idle_overlay_pos_x=0.15,
+            idle_overlay_pos_y=0.85,
+            sound_enabled=True,
+            sound_volume=75,
+            sound_preset='double_beep',
+        )
+        restored = UserConfig.from_dict(cfg.to_dict())
+        self.assertTrue(restored.manual_daily_target_enabled)
+        self.assertEqual(restored.manual_daily_target_minutes, 330)
+        self.assertEqual(restored.manual_daily_targets, {2: 360, 4: 240})
+        self.assertEqual(restored.off_weekdays, [5, 6])
+        self.assertEqual(restored.skipped_dates, ['2026-11-26'])
+        self.assertFalse(restored.skip_off_days_in_period)
+        self.assertFalse(restored.silence_idle_on_off_days)
+        self.assertEqual(restored.idle_overlay_size_pct, 65)
+        self.assertAlmostEqual(restored.idle_overlay_pos_x, 0.15, places=2)
+        self.assertAlmostEqual(restored.idle_overlay_pos_y, 0.85, places=2)
+        self.assertTrue(restored.sound_enabled)
+        self.assertEqual(restored.sound_volume, 75)
+        self.assertEqual(restored.sound_preset, 'double_beep')
+
+        clamped = UserConfig.from_dict({
+            'manualDailyTargetMinutes': 2,
+            'manualDailyTargets': {'2': 2, '9': 300, 'x': 120},
+            'offWeekdays': [True, -1, 9, 2, 'x'],
+            'skippedDates': ['invalid', '2026-12-01T10:00:00Z'],
+            'idleOverlaySizePct': 2,
+            'idleOverlayPosX': -2.0,
+            'idleOverlayPosY': 4.5,
+            'soundVolume': 999,
+            'soundPreset': 'invalid_preset',
+        })
+        self.assertEqual(clamped.manual_daily_target_minutes, 15)
+        self.assertEqual(clamped.manual_daily_targets, {2: 15})
+        self.assertEqual(clamped.off_weekdays, [2])
+        self.assertEqual(clamped.skipped_dates, ['2026-12-01'])
+        self.assertEqual(clamped.idle_overlay_size_pct, 10)
+        self.assertAlmostEqual(clamped.idle_overlay_pos_x, 0.0, places=2)
+        self.assertAlmostEqual(clamped.idle_overlay_pos_y, 1.0, places=2)
+        self.assertEqual(clamped.sound_volume, 100)
+        self.assertEqual(clamped.sound_preset, 'soft_chime')
+        self.assertEqual(UserConfig.from_dict({'idleOverlaySizePct': 250, 'soundVolume': -20}).idle_overlay_size_pct, 100)
+        self.assertEqual(UserConfig.from_dict({'soundVolume': -20}).sound_volume, 0)
+
+    def test_overlay_geometry_and_sound_service(self):
+        try:
+            from xattendo_widget.ui.idle_overlay import compute_overlay_geometry
+            from xattendo_widget.ui.styles import APP_CSS
+        except ImportError:
+            self.skipTest('PyGObject (gi) not installed')
+
+        # Palette check
+        css_text = APP_CSS.decode('utf-8')
+        for hex_col in ('#ACF0C9', '#FBD876', '#DEEAAA', '#4FB3FF', '#3D9268', '#2A6FA3'):
+            self.assertIn(hex_col, css_text)
+
+        # Fullscreen (100%) ignores pos_x/pos_y
+        self.assertEqual(compute_overlay_geometry(0, 0, 1920, 1080, 100, 0.0, 0.0), (0, 0, 1920, 1080))
+        # Partial centered (50%)
+        self.assertEqual(compute_overlay_geometry(100, 50, 1920, 1080, 50, 0.5, 0.5), (580, 320, 960, 540))
+        # Partial top-left & bottom-right (50%)
+        self.assertEqual(compute_overlay_geometry(100, 50, 1920, 1080, 50, 0.0, 0.0), (100, 50, 960, 540))
+        self.assertEqual(compute_overlay_geometry(100, 50, 1920, 1080, 50, 1.0, 1.0), (1060, 590, 960, 540))
+        # Clamped minimum (10%)
+        self.assertEqual(compute_overlay_geometry(0, 0, 1920, 1080, 1), (864, 486, 192, 108))
+
+        # Sound service disabled by default & volume scaling across all presets
+        self.assertEqual(clamp_sound_volume(150), 100)
+        self.assertEqual(clamp_sound_volume(-5), 0)
+        self.assertEqual(build_alert_wav_bytes(0), b'')
+        for preset in ('soft_chime', 'double_beep', 'radar_ping', 'warm_bell'):
+            wav_bytes = build_alert_wav_bytes(70, kind=preset)
+            self.assertTrue(wav_bytes.startswith(b'RIFF'), f'{preset} did not produce RIFF WAV')
+            self.assertGreater(len(wav_bytes), 1000)
+
+        svc = SoundService()
+        with patch('xattendo_widget.services.sound_service.threading.Thread') as mock_thread:
+            # Disabled by default -> never plays
+            self.assertFalse(svc.play_alert(enabled=False, volume=80))
+            mock_thread.assert_not_called()
+            # Zero volume -> never plays
+            self.assertFalse(svc.play_alert(enabled=True, volume=0))
+            mock_thread.assert_not_called()
+            # Enabled & positive volume -> starts async playback thread
+            self.assertTrue(svc.play_alert(enabled=True, volume=60, kind='radar_ping'))
+            mock_thread.assert_called_once()
+
+        # Verify sound is pre-lock only (NOT triggered by goal notifications) and silenced on off days
+        if os.environ.get('DISPLAY'):
+            from run import AppController
+            from xattendo_widget.models import DailyTargetProgress
+            ctrl = AppController(simulate='active')
+            try:
+                pill = ctrl.pill
+                pill.config_service.config.sound_enabled = True
+                pill.config_service.config.sound_volume = 80
+                with patch.object(pill.sound_service, 'play_alert') as mock_play:
+                    done_prog = DailyTargetProgress(6.0, 2, 3 * 3600.0, 3 * 3600.0, 0.0, 1.0, True)
+                    pill._check_notifications(done_prog, 3 * 3600.0, 30 * 3600.0, 30.0, '2026-11-25')
+                    mock_play.assert_not_called()
+
+                # Silence idle flash on off days
+                pill.config_service.config.idle_flash_enabled = True
+                pill.config_service.config.silence_idle_on_off_days = True
+                pill.config_service.config.off_weekdays = [campus_today().weekday()]
+                with patch.object(pill, '_get_effective_idle_seconds', return_value=999.0):
+                    self.assertFalse(pill._should_idle_flash(locked_now=False))
+                    pill.config_service.config.silence_idle_on_off_days = False
+                    self.assertTrue(pill._should_idle_flash(locked_now=False))
+
+                # Stepping default_target_stepper switches Goals mode to Manual
+                pill.settings_win._draft_manual_enabled = False
+                pill.settings_win.default_target_stepper.plus_btn.clicked()
+                self.assertTrue(pill.settings_win._draft_manual_enabled)
+
+                # IdleFlashOverlay live allocation matches 100% and 50% of primary monitor
+                from gi.repository import Gdk as _Gdk, Gtk as _Gtk
+                disp = _Gdk.Display.get_default()
+                mon = disp.get_primary_monitor() or disp.get_monitor(0) if disp else None
+                if mon is not None:
+                    geo = mon.get_geometry()
+                    pill.idle_overlay.preview('#ef4444', 0.25, duration_ms=400, size_pct=100)
+                    for _ in range(10):
+                        while _Gtk.events_pending():
+                            _Gtk.main_iteration_do(False)
+                    self.assertEqual(pill.idle_overlay.get_allocated_width(), geo.width)
+                    self.assertEqual(pill.idle_overlay.get_allocated_height(), geo.height)
+
+                    pill.idle_overlay.preview('#ef4444', 0.25, duration_ms=400, size_pct=50, pos_x=0.0, pos_y=0.0)
+                    for _ in range(10):
+                        while _Gtk.events_pending():
+                            _Gtk.main_iteration_do(False)
+                    self.assertEqual(pill.idle_overlay.get_allocated_width(), int(round(geo.width * 0.5)))
+                    self.assertEqual(pill.idle_overlay.get_allocated_height(), int(round(geo.height * 0.5)))
+                    self.assertEqual(pill.idle_overlay.get_position(), (geo.x, geo.y))
+
+                    pill.idle_overlay.preview('#ef4444', 0.25, duration_ms=400, size_pct=50, pos_x=1.0, pos_y=1.0)
+                    for _ in range(10):
+                        while _Gtk.events_pending():
+                            _Gtk.main_iteration_do(False)
+                    exp_w = int(round(geo.width * 0.5))
+                    exp_h = int(round(geo.height * 0.5))
+                    self.assertEqual(pill.idle_overlay.get_position(), (geo.x + geo.width - exp_w, geo.y + geo.height - exp_h))
+                    pill.idle_overlay.hide_flash()
+
+                # 5-minute cap on idle trigger spinbuttons
+                pill.settings_win.idle_sec_spin.set_value(45)
+                pill.settings_win.idle_min_spin.set_value(5)
+                self.assertEqual(int(pill.settings_win.idle_sec_spin.get_value()), 0)
+                self.assertEqual(int(pill.settings_win.idle_sec_spin.get_adjustment().get_upper()), 0)
+                pill.settings_win.idle_min_spin.set_value(4)
+                self.assertEqual(int(pill.settings_win.idle_sec_spin.get_adjustment().get_upper()), 59)
+
+                # Overlay position controls disabled at 100%, enabled at 50%
+                pill.settings_win.idle_overlay_size_scale.set_value(100)
+                self.assertFalse(pill.settings_win.overlay_pos_row.get_sensitive())
+                pill.settings_win.idle_overlay_size_scale.set_value(50)
+                self.assertTrue(pill.settings_win.overlay_pos_row.get_sensitive())
+                pill.settings_win._overlay_pos_buttons['top_left'].clicked()
+                self.assertAlmostEqual(pill.settings_win._draft_overlay_pos_x, 0.0, places=2)
+                self.assertAlmostEqual(pill.settings_win._draft_overlay_pos_y, 0.0, places=2)
+                self.assertAlmostEqual(pill.settings_win.overlay_size_preview._pos_x, 0.0, places=2)
+                self.assertAlmostEqual(pill.settings_win.overlay_size_preview._pos_y, 0.0, places=2)
+            finally:
+                if ctrl.pill is not None:
+                    ctrl.pill.cleanup()
 
 
 if __name__ == '__main__':

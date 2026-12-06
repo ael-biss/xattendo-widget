@@ -2,12 +2,13 @@
 
 import datetime
 import math
-from typing import Iterable, List, Optional, Tuple
+from typing import Dict, Iterable, List, Optional, Set, Tuple
 from zoneinfo import ZoneInfo
 
 from xattendo_widget.constants import (
     ATTENDANCE_ROUNDING_OFFSET_SECONDS,
     CAMPUS_TIMEZONE,
+    DEFAULT_MANUAL_DAILY_TARGET_MINUTES,
     DEFAULT_PERIOD_TARGET_HOURS,
 )
 from xattendo_widget.models import (
@@ -298,14 +299,49 @@ def compute_effective_today_metrics(
     return (net, gross, locked)
 
 
-def calculate_daily_average_target(
-    local: LocalTrackerSnapshot,
+def is_date_skipped(
+    day: datetime.date,
+    off_weekdays: Iterable[int] = (),
+    skipped_dates: Iterable[str] = (),
+) -> bool:
+    """Return True if a calendar date is marked as a weekly off-day or explicit skipped date."""
+    off_wd = {w for w in off_weekdays if isinstance(w, int) and not isinstance(w, bool) and 0 <= w <= 6}
+    if day.weekday() in off_wd:
+        return True
+    day_iso = day.isoformat()
+    for raw in skipped_dates:
+        if isinstance(raw, str) and raw.strip()[:10] == day_iso:
+            return True
+    return False
+
+
+def compute_period_skipped_indices(
+    period_start: str,
+    off_weekdays: Iterable[int] = (),
+    skipped_dates: Iterable[str] = (),
+    total_days: int = 7,
+) -> Set[int]:
+    """Return 0-based indices inside a 7-day period that are skipped as off-days."""
+    start_d = _parse_iso_date_prefix(period_start)
+    if start_d is None:
+        return set()
+    return {
+        idx
+        for idx in range(max(1, int(total_days)))
+        if is_date_skipped(start_d + datetime.timedelta(days=idx), off_weekdays, skipped_dates)
+    }
+
+
+def compute_period_remaining_summary(
+    local: Optional[LocalTrackerSnapshot],
     linked: Optional[LinkedAccountsState],
-    today_net_sec: float,
     fallback_target_hours: float = DEFAULT_PERIOD_TARGET_HOURS,
     today_iso: Optional[str] = None,
-) -> DailyTargetProgress:
-    """Compute today's daily average target = (remaining_period_hours / remaining_days)."""
+    off_weekdays: Iterable[int] = (),
+    skipped_dates: Iterable[str] = (),
+    skip_off_days_in_period: bool = True,
+) -> Tuple[int, float, bool]:
+    """Return (working_days, remaining_period_hours, today_is_off) for open or closed periods."""
     t_iso = today_iso or campus_today().isoformat()
     today_date = datetime.date.fromisoformat(t_iso)
     target_h = max(1.0, float(fallback_target_hours or DEFAULT_PERIOD_TARGET_HOURS))
@@ -320,21 +356,109 @@ def calculate_daily_average_target(
             prior_counted = sum(1 for d in prior_days if d.counted)
         else:
             prior_hours = max(0.0, float(cp.total))
-            p_start = _parse_iso_date_prefix(cp.start)
-            prior_counted = min(6, max(0, (today_date - p_start).days)) if p_start is not None else 0
-        remaining_days = max(0, 7 - prior_counted)
+            p_start_tmp = _parse_iso_date_prefix(cp.start)
+            prior_counted = min(6, max(0, (today_date - p_start_tmp).days)) if p_start_tmp is not None else 0
+        base_remaining_days = max(0, 7 - prior_counted)
         remaining_period_hours = max(0.0, target_h - prior_hours)
+
+        p_start = _parse_iso_date_prefix(cp.start)
+        p_end = _parse_iso_date_prefix(cp.end)
+        if p_start is not None and p_end is not None and p_end >= today_date and (p_end - p_start).days >= 6:
+            span_len = min(7, (p_end - today_date).days + 1)
+            span_days = [today_date + datetime.timedelta(days=i) for i in range(span_len)]
+        else:
+            # Open Attendo period: weekEnd is only the last logged day so far (e.g. yesterday)
+            span_days = [today_date + datetime.timedelta(days=i) for i in range(max(0, base_remaining_days))]
     else:
-        prior_period_sec = max(0.0, float(local.period.net_seconds) - float(local.today.net_seconds))
+        prior_period_sec = (
+            max(0.0, float(local.period.net_seconds) - float(local.today.net_seconds))
+            if local is not None
+            else 0.0
+        )
         remaining_period_hours = max(0.0, target_h - prior_period_sec / 3600.0)
         fallback_dt = campus_now(datetime.datetime.combine(today_date, datetime.time(12, 0)))
-        try:
-            p_end = datetime.date.fromisoformat(local.period_end[:10]) if local.period_end else attendo_period_bounds(fallback_dt)[1]
-        except ValueError:
+        p_end = _parse_iso_date_prefix(local.period_end) if local is not None else None
+        if p_end is None or p_end < today_date:
             p_end = attendo_period_bounds(fallback_dt)[1]
-        remaining_days = max(1, min(7, (p_end - today_date).days + 1))
+        base_remaining_days = max(1, min(7, (p_end - today_date).days + 1))
+        span_days = [today_date + datetime.timedelta(days=i) for i in range(base_remaining_days)]
+
+    off_wd_set = {w for w in off_weekdays if isinstance(w, int) and not isinstance(w, bool) and 0 <= w <= 6}
+    skip_date_set = {str(s).strip()[:10] for s in skipped_dates if isinstance(s, str) and len(s.strip()) >= 10}
+    today_is_off = is_date_skipped(today_date, off_wd_set, skip_date_set)
+
+    if skip_off_days_in_period and span_days and (off_wd_set or skip_date_set) and any(
+        is_date_skipped(d, off_wd_set, skip_date_set) for d in span_days
+    ):
+        working_days = sum(1 for d in span_days if not is_date_skipped(d, off_wd_set, skip_date_set))
+    else:
+        working_days = base_remaining_days
+
+    return (working_days, remaining_period_hours, today_is_off)
+
+
+def calculate_daily_average_target(
+    local: LocalTrackerSnapshot,
+    linked: Optional[LinkedAccountsState],
+    today_net_sec: float,
+    fallback_target_hours: float = DEFAULT_PERIOD_TARGET_HOURS,
+    today_iso: Optional[str] = None,
+    manual_daily_target_enabled: bool = False,
+    manual_daily_target_minutes: int = DEFAULT_MANUAL_DAILY_TARGET_MINUTES,
+    off_weekdays: Iterable[int] = (),
+    skipped_dates: Iterable[str] = (),
+    manual_daily_targets: Optional[Dict[int, int]] = None,
+    skip_off_days_in_period: bool = True,
+) -> DailyTargetProgress:
+    """Compute today's daily target (manual/per-day or remaining_period_hours / active_remaining_days)."""
+    t_iso = today_iso or campus_today().isoformat()
+    today_date = datetime.date.fromisoformat(t_iso)
+    remaining_days, remaining_period_hours, today_is_off = compute_period_remaining_summary(
+        local=local,
+        linked=linked,
+        fallback_target_hours=fallback_target_hours,
+        today_iso=t_iso,
+        off_weekdays=off_weekdays,
+        skipped_dates=skipped_dates,
+        skip_off_days_in_period=skip_off_days_in_period,
+    )
 
     net_val = max(0.0, float(today_net_sec))
+    if today_is_off:
+        return DailyTargetProgress(
+            remaining_period_hours=remaining_period_hours,
+            remaining_days=max(0, remaining_days),
+            daily_target_seconds=0.0,
+            today_net_seconds=net_val,
+            remaining_today_seconds=0.0,
+            fraction=1.0,
+            done=True,
+            is_manual_target=False,
+            is_off_day=True,
+        )
+
+    if manual_daily_target_enabled:
+        eff_minutes = manual_daily_target_minutes
+        if manual_daily_targets and today_date.weekday() in manual_daily_targets:
+            override_val = manual_daily_targets[today_date.weekday()]
+            if isinstance(override_val, int) and not isinstance(override_val, bool) and override_val > 0:
+                eff_minutes = override_val
+        daily_target_sec = max(60.0, float(eff_minutes) * 60.0)
+        rem_today = max(0.0, daily_target_sec - net_val)
+        done = rem_today <= 0.0
+        frac = 1.0 if done else max(0.0, min(1.0, net_val / daily_target_sec))
+        return DailyTargetProgress(
+            remaining_period_hours=remaining_period_hours,
+            remaining_days=max(1, remaining_days),
+            daily_target_seconds=daily_target_sec,
+            today_net_seconds=net_val,
+            remaining_today_seconds=rem_today,
+            fraction=frac,
+            done=done,
+            is_manual_target=True,
+            is_off_day=False,
+        )
+
     if remaining_period_hours <= 0.0:
         return DailyTargetProgress(
             remaining_period_hours=0.0,

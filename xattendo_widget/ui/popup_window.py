@@ -17,6 +17,7 @@ from xattendo_widget.core.calculator import (
     campus_now,
     compute_current_period_day,
     compute_effective_today_metrics,
+    compute_period_skipped_indices,
     format_compact_hours,
     format_eta_clock,
     format_hm,
@@ -326,12 +327,12 @@ class PopupWindow(Gtk.Window):
         self.attendo_val_lbl.get_style_context().add_class('xattendo-big-metric')
         attendo_card.pack_start(self.attendo_val_lbl, False, False, 0)
 
+        self.days_bar = CountedDaysBar()
+        attendo_card.pack_start(self.days_bar, False, False, 3)
+
         self.attendo_days_lbl = Gtk.Label(xalign=0)
         self.attendo_days_lbl.get_style_context().add_class('xattendo-hint')
         attendo_card.pack_start(self.attendo_days_lbl, False, False, 0)
-
-        self.days_bar = CountedDaysBar()
-        attendo_card.pack_start(self.days_bar, False, False, 2)
 
         bottom_grid.pack_start(intra_card, True, True, 0)
         bottom_grid.pack_start(attendo_card, True, True, 0)
@@ -753,6 +754,12 @@ class PopupWindow(Gtk.Window):
             linked,
             today_net,
             fallback_target_hours=cfg.period_target_hours,
+            manual_daily_target_enabled=cfg.manual_daily_target_enabled,
+            manual_daily_target_minutes=cfg.manual_daily_target_minutes,
+            off_weekdays=cfg.off_weekdays,
+            skipped_dates=cfg.skipped_dates,
+            manual_daily_targets=cfg.manual_daily_targets,
+            skip_off_days_in_period=cfg.skip_off_days_in_period,
         )
         day_num, total_days, today_counted = compute_current_period_day(local, linked)
         self.today_date_lbl.set_text(
@@ -761,21 +768,32 @@ class PopupWindow(Gtk.Window):
         self.today_day_pill.set_text(tr(lang, 'day_of_period_pill', day=day_num, total=total_days))
         for w in (self.today_dot_lbl, self.today_day_pill):
             w_ctx = w.get_style_context()
-            if daily.done or today_counted:
+            w_ctx.remove_class('done')
+            w_ctx.remove_class('off-day')
+            if daily.is_off_day:
+                w_ctx.add_class('off-day')
+            elif daily.done or today_counted:
                 w_ctx.add_class('done')
-            else:
-                w_ctx.remove_class('done')
 
         self.hero_clock.set_text(format_hms(today_net))
-        if daily.daily_target_seconds > 0:
-            self.hero_ratio_lbl.set_text(
-                tr(
-                    lang,
-                    'active_of_target',
-                    logged=format_compact_hours(today_net),
-                    target=format_compact_hours(daily.daily_target_seconds),
-                )
+        if daily.is_off_day:
+            self.hero_ratio_lbl.set_markup(
+                f"<span foreground='#FBD876'>{GLib.markup_escape_text(tr(lang, 'off_day_badge'))}</span>"
             )
+            self.hero_ratio_lbl.show()
+        elif daily.daily_target_seconds > 0:
+            logged_s = GLib.markup_escape_text(format_compact_hours(today_net))
+            target_s = GLib.markup_escape_text(format_compact_hours(daily.daily_target_seconds))
+            goal_tag = GLib.markup_escape_text(
+                tr(lang, 'goal_manual_suffix' if daily.is_manual_target else 'goal_suffix')
+            )
+            ratio_txt = tr(
+                lang,
+                'active_of_target',
+                logged=logged_s,
+                target=f"<span foreground='#DEEAAA'>{target_s} {goal_tag}</span>",
+            )
+            self.hero_ratio_lbl.set_markup(ratio_txt)
             self.hero_ratio_lbl.show()
         else:
             self.hero_ratio_lbl.set_text('')
@@ -783,8 +801,18 @@ class PopupWindow(Gtk.Window):
         self.daily_progress.set_fraction(daily.fraction)
         dp_ctx = self.daily_progress.get_style_context()
         eta_ctx = self.hero_eta_badge.get_style_context()
+        eta_ctx.remove_class('off-day')
         eta_ts: Optional[float] = None
-        if daily.done:
+        if daily.is_off_day:
+            dp_ctx.remove_class('complete')
+            eta_ctx.remove_class('done')
+            eta_ctx.add_class('off-day')
+            self.hero_eta_badge.set_text(tr(lang, 'off_day_badge'))
+            self.hero_eta_badge.show()
+            self.pace_lbl.set_markup(
+                f"<span foreground='#FBD876'>{GLib.markup_escape_text(tr(lang, 'pace_off_day_text'))}</span>"
+            )
+        elif daily.done:
             dp_ctx.add_class('complete')
             eta_ctx.add_class('done')
             if daily_done_at:
@@ -794,7 +822,7 @@ class PopupWindow(Gtk.Window):
                 self.hero_eta_badge.set_text(tr(lang, 'daily_done_badge'))
                 done_txt = tr(lang, 'pace_done_text')
             self.hero_eta_badge.show()
-            self.pace_lbl.set_markup(f"<span foreground='#34d399'><b>{done_txt}</b></span>")
+            self.pace_lbl.set_markup(f"<span foreground='#ACF0C9'><b>{GLib.markup_escape_text(done_txt)}</b></span>")
         elif locked_now:
             dp_ctx.remove_class('complete')
             eta_ctx.remove_class('done')
@@ -851,14 +879,22 @@ class PopupWindow(Gtk.Window):
             ps_ctx.remove_class('xattendo-stat-green')
             self.period_status_lbl.set_text(f'{pct:.0f}%')
 
-        self.period_net_lbl.set_text(
-            tr(lang, 'active_of_target', logged=format_compact_hours(p_net), target=target_fmt)
+        self.period_net_lbl.set_markup(
+            tr(
+                lang,
+                'active_of_target',
+                logged=f"<span foreground='#E8EEF8'><b>{GLib.markup_escape_text(format_compact_hours(p_net))}</b></span>",
+                target=f"<span foreground='#9AA9C0'>{GLib.markup_escape_text(target_fmt)}</span>",
+            )
         )
         if p_hours >= target_h or left_h <= 0.0:
             self.period_left_lbl.set_text('')
             self.period_left_lbl.hide()
         else:
-            self.period_left_lbl.set_text(f"{format_compact_hours(left_h * 3600.0)} {tr(lang, 'period_left')}")
+            left_text = f"{format_compact_hours(left_h * 3600.0)} {tr(lang, 'period_left')}"
+            self.period_left_lbl.set_markup(
+                f"<span foreground='#DEEAAA'>{GLib.markup_escape_text(left_text)}</span>"
+            )
             self.period_left_lbl.show()
 
         # Bottom 2-Col: 42 Intra | 1337 Attendo
@@ -872,6 +908,11 @@ class PopupWindow(Gtk.Window):
             self.intra_link_btn.set_label(tr(lang, 'link_btn'))
             self.intra_link_btn.show()
 
+        skipped_indices = compute_period_skipped_indices(
+            p_start,
+            off_weekdays=cfg.off_weekdays,
+            skipped_dates=cfg.skipped_dates,
+        )
         if linked and linked.attendo_linked and linked.current_period:
             cp = linked.current_period
             self.attendo_val_lbl.set_text(format_compact_hours(cp.total * 3600.0))
@@ -880,18 +921,31 @@ class PopupWindow(Gtk.Window):
                 cp.counted_days,
                 7,
                 current_day=day_num,
-                today_done=bool(daily.done or today_counted),
+                today_done=bool((daily.done and not daily.is_off_day) or today_counted),
+                skipped_indices=skipped_indices,
             )
             self.attendo_link_btn.hide()
         elif linked and linked.attendo_linked:
             self.attendo_val_lbl.set_text(format_compact_hours(0.0))
             self.attendo_days_lbl.set_text(tr(lang, 'days_of_seven', counted=0))
-            self.days_bar.set_days(0, 7, current_day=day_num, today_done=daily.done)
+            self.days_bar.set_days(
+                0,
+                7,
+                current_day=day_num,
+                today_done=bool(daily.done and not daily.is_off_day),
+                skipped_indices=skipped_indices,
+            )
             self.attendo_link_btn.hide()
         else:
             self.attendo_val_lbl.set_text('—')
             self.attendo_days_lbl.set_text(tr(lang, 'not_linked_badge'))
-            self.days_bar.set_days(0, 7, current_day=day_num, today_done=daily.done)
+            self.days_bar.set_days(
+                0,
+                7,
+                current_day=day_num,
+                today_done=bool(daily.done and not daily.is_off_day),
+                skipped_indices=skipped_indices,
+            )
             self.attendo_link_btn.set_label(tr(lang, 'link_btn'))
             self.attendo_link_btn.show()
 

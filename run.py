@@ -36,6 +36,8 @@ class AppController:
         if not self.simulate:
             ensure_desktop_entry()
         self.config_service = ConfigService()
+        if self.simulate == 'idle':
+            self.config_service.config.idle_flash_enabled = True
         self.session_tracker = SessionTracker()
         self.account_linker = AccountLinker()
         self.system_service = SystemService()

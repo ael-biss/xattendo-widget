@@ -63,6 +63,8 @@ ASSETS_DIR = _resolve_assets_dir()
 DEFAULT_ICON_PATH = os.path.join(ASSETS_DIR, 'xattendo.svg')
 DONE_ICON_PATH = os.path.join(ASSETS_DIR, 'xattendo_done.svg')
 ALERT_ICON_PATH = os.path.join(ASSETS_DIR, 'xattendo_alert.svg')
+PIN_ICON_PATH = os.path.join(ASSETS_DIR, 'pin_icon.svg')
+RELOAD_ICON_PATH = os.path.join(ASSETS_DIR, 'reload_icon.svg')
 AUTHOR_AVATAR_PATH = os.path.join(ASSETS_DIR, 'author_avatar.png')
 
 AUTHOR_NAME = 'Abderrahman'
@@ -73,12 +75,35 @@ GITHUB_REPO_URL = 'https://github.com/ael-biss/xattendo-widget'
 DEFAULT_PERIOD_TARGET_HOURS = 30.0
 DEFAULT_REFRESH_INTERVAL = 120
 DEFAULT_ALMOST_GOAL_MINUTES = 15
+DEFAULT_MANUAL_DAILY_TARGET_MINUTES = 240
+MIN_MANUAL_DAILY_TARGET_MINUTES = 15
+MAX_MANUAL_DAILY_TARGET_MINUTES = 1440
 DEFAULT_IDLE_FLASH_SECONDS = 270
 MIN_IDLE_FLASH_SECONDS = 5
-MAX_IDLE_FLASH_SECONDS = 3600
+MAX_IDLE_FLASH_SECONDS = 300
 IDLE_FLASH_INTERVAL_MS = 450
 DEFAULT_IDLE_OVERLAY_COLOR = '#ef4444'
 DEFAULT_IDLE_OVERLAY_OPACITY = 0.25
 MIN_IDLE_OVERLAY_OPACITY = 0.05
 MAX_IDLE_OVERLAY_OPACITY = 0.85
-IDLE_OVERLAY_PRESET_COLORS = ('#ef4444', '#f59e0b', '#38bdf8', '#a855f7', '#10b981', '#f8fafc')
+DEFAULT_IDLE_OVERLAY_SIZE_PCT = 100
+MIN_IDLE_OVERLAY_SIZE_PCT = 10
+MAX_IDLE_OVERLAY_SIZE_PCT = 100
+DEFAULT_IDLE_OVERLAY_POS_X = 0.5
+DEFAULT_IDLE_OVERLAY_POS_Y = 0.5
+OVERLAY_SIZE_PRESETS = (('small', 25), ('medium', 50), ('large', 75), ('full', 100))
+OVERLAY_POSITION_PRESETS = (
+    ('top_left', 0.0, 0.0),
+    ('top_right', 1.0, 0.0),
+    ('center', 0.5, 0.5),
+    ('bottom_left', 0.0, 1.0),
+    ('bottom_right', 1.0, 1.0),
+)
+IDLE_OVERLAY_PRESET_COLORS = ('#ef4444', '#fbd876', '#4fb3ff', '#a855f7', '#3d9268', '#f8fafc')
+DEFAULT_SOUND_ENABLED = False
+DEFAULT_SOUND_VOLUME = 50
+MIN_SOUND_VOLUME = 0
+MAX_SOUND_VOLUME = 100
+VALID_SOUND_PRESETS = ('soft_chime', 'double_beep', 'radar_ping', 'warm_bell')
+DEFAULT_SOUND_PRESET = 'soft_chime'
+IDLE_SOUND_REPEAT_SECONDS = 12.0

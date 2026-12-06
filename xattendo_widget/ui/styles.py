@@ -1,4 +1,4 @@
-"""Centralized deep-obsidian & cyan/emerald GTK3 stylesheet and icon helpers."""
+"""Centralized deep-navy & sky-blue/mint/gold GTK3 stylesheet and icon helpers."""
 
 import os
 from typing import Optional
@@ -21,77 +21,83 @@ window.xattendo-transparent {
 }
 
 window.xattendo-window {
-    background-color: #090c10;
-    color: #f0f6fc;
+    background-color: #0B1220;
+    color: #E8EEF8;
 }
 
 /* Floating / Top-Bar Pill */
 .xattendo-pill {
-    background-color: #1f2226;
-    border: 1px solid #32373d;
+    background-color: #121B2D;
+    border: 1px solid #223049;
     border-radius: 999px;
     padding: 5px 13px;
-    color: #f0f6fc;
+    color: #E8EEF8;
 }
 
 .xattendo-pill:hover,
 .xattendo-pill.xattendo-pill-hover {
-    background-color: #282c31;
-    border-color: #38bdf8;
+    background-color: #142036;
+    border-color: #4FB3FF;
 }
 
 .xattendo-pill.top-bar-mode {
-    background-color: #1f2226;
-    border: 1px solid #32373d;
+    background-color: #121B2D;
+    border: 1px solid #223049;
     border-radius: 999px;
     padding: 2px 11px;
 }
 
 .xattendo-pill.top-bar-mode:hover,
 .xattendo-pill.top-bar-mode.xattendo-pill-hover {
-    background-color: #282c31;
-    border-color: #38bdf8;
+    background-color: #142036;
+    border-color: #4FB3FF;
 }
 
-/* Period Target Reached (Emerald Green) */
+/* Period Target Reached (Mint / Emerald Green) */
 .xattendo-pill.goal-reached {
-    background-color: #0d1f1a;
-    border: 1px solid #3fb950;
+    background-color: #10301F;
+    border: 1px solid #3D9268;
 }
 
 .xattendo-pill.goal-reached:hover,
 .xattendo-pill.goal-reached.xattendo-pill-hover {
-    background-color: #122b24;
-    border-color: #56d364;
+    background-color: #143C27;
+    border-color: #ACF0C9;
 }
 
-/* Locked / Warning (Amber) */
+/* Locked / Warning (Gold) */
 .xattendo-pill.locked-mode {
-    background-color: #21190c;
-    border: 1px solid #d29922;
+    background-color: #221B0D;
+    border: 1px solid #8D7027;
 }
 
 .xattendo-pill.locked-mode:hover,
 .xattendo-pill.locked-mode.xattendo-pill-hover {
-    background-color: #2d2210;
-    border-color: #e3b341;
+    background-color: #2E2411;
+    border-color: #FBD876;
+}
+
+/* Off Day (Muted Gold) */
+.xattendo-pill.off-day-mode {
+    background-color: #142036;
+    border: 1px solid #2A6FA3;
 }
 
 /* Update Available / Required */
 .xattendo-pill.update-required {
     background-color: #102438;
-    border: 1px solid #38bdf8;
+    border: 1px solid #4FB3FF;
 }
 
 .xattendo-pill.update-required:hover,
 .xattendo-pill.update-required.xattendo-pill-hover {
-    background-color: #14304b;
-    border-color: #7dd3fc;
+    background-color: #14304B;
+    border-color: #4FB3FF;
 }
 
 .xattendo-pill.update-required .xattendo-pill-name,
 .xattendo-pill.update-required .xattendo-pill-eta {
-    color: #38bdf8;
+    color: #4FB3FF;
 }
 
 /* Pre-Lock Idle Flash Warning */
@@ -121,7 +127,7 @@ window.xattendo-window {
 .xattendo-pill-name {
     font-weight: 700;
     font-size: 12.5px;
-    color: #38bdf8;
+    color: #4FB3FF;
 }
 
 .xattendo-pill.top-bar-mode .xattendo-pill-name {
@@ -129,15 +135,19 @@ window.xattendo-window {
 }
 
 .xattendo-pill.goal-reached .xattendo-pill-name {
-    color: #3fb950;
+    color: #ACF0C9;
 }
 
 .xattendo-pill.locked-mode .xattendo-pill-name {
-    color: #d29922;
+    color: #FBD876;
+}
+
+.xattendo-pill.off-day-mode .xattendo-pill-name {
+    color: #DEEAAA;
 }
 
 .xattendo-pill-sep {
-    color: #475569;
+    color: #223049;
     font-size: 11px;
 }
 
@@ -145,7 +155,7 @@ window.xattendo-window {
     font-family: "JetBrains Mono", "Ubuntu Mono", "DejaVu Sans Mono", monospace;
     font-weight: 700;
     font-size: 12.5px;
-    color: #f0f6fc;
+    color: #E8EEF8;
 }
 
 .xattendo-pill.top-bar-mode .xattendo-pill-time {
@@ -156,7 +166,7 @@ window.xattendo-window {
     font-family: "JetBrains Mono", "Ubuntu Mono", "DejaVu Sans Mono", monospace;
     font-weight: 600;
     font-size: 11px;
-    color: #38bdf8;
+    color: #4FB3FF;
     margin-left: 2px;
 }
 
@@ -165,148 +175,151 @@ window.xattendo-window {
 }
 
 .xattendo-pill.goal-reached .xattendo-pill-eta {
-    color: #3fb950;
+    color: #ACF0C9;
 }
 
-/* Popup & Card Surfaces (Minimalist 42 Logtime mockup) */
+/* Popup & Card Surfaces */
 .xattendo-card {
-    background-color: #10151c;
-    border: 1px solid #24303e;
+    background-color: #0B1220;
+    border: 1px solid #223049;
     border-radius: 16px;
     padding: 0px;
-    color: #e8eef5;
+    color: #E8EEF8;
 }
 
 .xattendo-card-body {
-    padding: 14px 14px 12px 14px;
+    padding: 15px 15px 12px 15px;
 }
 
 .xattendo-panel {
-    background-color: #18202c;
-    border: 1px solid #232e3d;
-    border-radius: 12px;
+    background-color: #121B2D;
+    border: 1px solid #223049;
+    border-radius: 14px;
     padding: 13px 14px;
 }
 
 .xattendo-inset-card {
-    background-color: #10151c;
-    border: 1px solid #1e2734;
+    background-color: #0B1220;
+    border: 1px solid #1E2A40;
     border-radius: 10px;
-    padding: 9px 10px;
+    padding: 9px 11px;
 }
 
 .xattendo-section {
-    background-color: #11161d;
-    border: 1px solid #202833;
-    border-radius: 11px;
-    padding: 11px 12px;
-}
-
-.xattendo-mini-card {
-    background-color: #18202c;
-    border: 1px solid #232e3d;
+    background-color: #121B2D;
+    border: 1px solid #223049;
     border-radius: 12px;
     padding: 12px 13px;
 }
 
+.xattendo-mini-card {
+    background-color: #121B2D;
+    border: 1px solid #223049;
+    border-radius: 14px;
+    padding: 13px 14px;
+}
+
 .xattendo-badge-42 {
-    background-color: #e8eef5;
-    color: #0d1218;
+    background-color: #E8EEF8;
+    color: #0B1220;
     font-weight: 900;
-    font-size: 13px;
-    border-radius: 8px;
-    padding: 6px 8px;
+    font-size: 13.5px;
+    border-radius: 10px;
+    padding: 7px 9px;
 }
 
 .xattendo-title {
     font-weight: 700;
-    font-size: 14.5px;
-    color: #f0f6fc;
+    font-size: 15px;
+    color: #E8EEF8;
 }
 
 .xattendo-version-tag {
     font-family: "JetBrains Mono", "Ubuntu Mono", "DejaVu Sans Mono", monospace;
     font-size: 9.5px;
     font-weight: 600;
-    color: #8b97a8;
-    background-color: #18202c;
-    border: 1px solid #263344;
+    color: #9AA9C0;
+    background-color: #142036;
+    border: 1px solid #223049;
     border-radius: 6px;
-    padding: 1px 5px;
+    padding: 1px 6px;
 }
 
 .xattendo-subtitle {
     font-family: "JetBrains Mono", "Ubuntu Mono", "DejaVu Sans Mono", monospace;
     font-size: 11px;
-    color: #8b97a8;
+    color: #9AA9C0;
 }
 
 .xattendo-section-title {
     font-size: 10px;
     font-weight: 700;
     letter-spacing: 0.6px;
-    color: #8b97a8;
+    color: #9AA9C0;
 }
 
 .xattendo-panel-label {
     font-size: 11.5px;
     font-weight: 500;
-    color: #94a3b8;
+    color: #9AA9C0;
 }
 
 .xattendo-field-label {
     font-size: 12.5px;
     font-weight: 600;
-    color: #e6edf3;
+    color: #E8EEF8;
 }
 
 .xattendo-hint {
     font-size: 11px;
-    color: #8b97a8;
+    color: #9AA9C0;
 }
 
 .xattendo-pace-text {
-    font-size: 11px;
-    color: #94a3b8;
+    font-size: 11.5px;
+    color: #9AA9C0;
 }
 
 .xattendo-big-metric {
-    font-size: 20px;
-    font-weight: 700;
-    color: #f0f6fc;
+    font-size: 21px;
+    font-weight: 800;
+    color: #E8EEF8;
 }
 
 .xattendo-header-icon-btn {
     background-image: none;
-    background-color: transparent;
-    color: #8b97a8;
-    border: 1px solid transparent;
-    border-radius: 8px;
-    padding: 4px 6px;
-    min-height: 26px;
-    min-width: 26px;
+    background-color: #142036;
+    color: #C9D6EA;
+    border: 1px solid #223049;
+    border-radius: 9px;
+    padding: 0px;
+    min-height: 30px;
+    min-width: 30px;
     font-size: 13px;
     box-shadow: none;
 }
 
 .xattendo-header-icon-btn:hover {
-    background-color: #1c2634;
-    color: #f0f6fc;
+    background-color: #1A2B46;
+    border-color: #2A6FA3;
+    color: #E8EEF8;
 }
 
 .xattendo-header-icon-btn.pinned {
-    color: #4bb8f0;
-    background-color: #132538;
+    color: #4FB3FF;
+    background-color: #122840;
+    border-color: #2A6FA3;
 }
 
 .xattendo-bottom-nav {
-    border-top: 1px solid #222d3b;
+    background-color: #0B1220;
+    border-top: 1px solid #1C293D;
 }
 
 .xattendo-nav-btn {
     background-image: none;
     background-color: transparent;
-    color: #8b97a8;
+    color: #9AA9C0;
     border: none;
     border-top: 2px solid transparent;
     border-radius: 0px;
@@ -317,84 +330,90 @@ window.xattendo-window {
 }
 
 .xattendo-nav-btn:hover {
-    color: #e8eef5;
+    color: #E8EEF8;
 }
 
 .xattendo-nav-btn.active {
-    color: #4bb8f0;
-    border-top: 2px solid #4bb8f0;
+    color: #4FB3FF;
+    border-top: 2px solid #4FB3FF;
 }
 
 /* Header Status Pill */
 .xattendo-status-pill {
-    font-size: 10px;
+    font-size: 10.5px;
     font-weight: 700;
-    letter-spacing: 0.4px;
-    padding: 3px 9px;
+    letter-spacing: 0.3px;
+    padding: 4px 10px;
     border-radius: 999px;
-    border: 1px solid #263244;
-    background-color: #161d26;
-    color: #7d8590;
+    border: 1px solid #223049;
+    background-color: #142036;
+    color: #9AA9C0;
 }
 
 .xattendo-status-pill.status-active {
-    background-color: #11261a;
-    border-color: #235334;
-    color: #3fb950;
+    background-color: #10301F;
+    border-color: #255A3E;
+    color: #ACF0C9;
 }
 
 .xattendo-status-pill.status-locked {
-    background-color: #261b0b;
-    border-color: #6b4b12;
-    color: #d29922;
+    background-color: #241D0B;
+    border-color: #6B531A;
+    color: #FBD876;
 }
 
 /* Hero Attendance Card */
 .xattendo-hero-card {
-    background-color: #131a24;
-    border: 1px solid #1e4664;
-    border-radius: 12px;
+    background-color: #121B2D;
+    border: 1px solid #2A6FA3;
+    border-radius: 14px;
     padding: 13px;
 }
 
 .xattendo-hero-card.goal-reached {
-    background-color: #0e1e19;
-    border-color: #235334;
+    background-color: #10241D;
+    border-color: #3D9268;
 }
 
 .xattendo-hero-card.locked-mode {
-    background-color: #1f170c;
-    border-color: #6b4b12;
+    background-color: #20190C;
+    border-color: #7D6120;
 }
 
 .xattendo-hero-clock {
     font-family: "JetBrains Mono", "Ubuntu Mono", "DejaVu Sans Mono", monospace;
-    font-size: 33px;
+    font-size: 34px;
     font-weight: 800;
-    color: #e8eef5;
+    color: #E8EEF8;
 }
 
 .xattendo-eta-badge {
-    background-color: #102a3c;
-    border: 1px solid #1e4d6b;
-    color: #38bdf8;
-    border-radius: 7px;
-    padding: 3px 8px;
+    background-color: #102438;
+    border: 1px solid #2A6FA3;
+    color: #4FB3FF;
+    border-radius: 8px;
+    padding: 4px 10px;
     font-family: "JetBrains Mono", "Ubuntu Mono", "DejaVu Sans Mono", monospace;
     font-size: 11px;
     font-weight: 700;
 }
 
 .xattendo-eta-badge.done {
-    background-color: #0e2920;
-    border-color: #235334;
-    color: #34d399;
+    background-color: #10301F;
+    border-color: #3D9268;
+    color: #ACF0C9;
+}
+
+.xattendo-eta-badge.off-day {
+    background-color: #241D0B;
+    border-color: #6B531A;
+    color: #FBD876;
 }
 
 /* Universal Web Login Window */
 .xattendo-login-bar {
-    background-color: #10151c;
-    border-bottom: 1px solid #24303e;
+    background-color: #0B1220;
+    border-bottom: 1px solid #223049;
     padding: 10px 14px;
 }
 
@@ -403,28 +422,28 @@ window.xattendo-window {
     font-weight: 700;
     padding: 3px 9px;
     border-radius: 999px;
-    background-color: #18202c;
-    border: 1px solid #2a3748;
-    color: #8b97a8;
+    background-color: #142036;
+    border: 1px solid #223049;
+    color: #9AA9C0;
 }
 
 .xattendo-login-pill.linked {
-    background-color: #0e2920;
-    border-color: #235334;
-    color: #34d399;
+    background-color: #10301F;
+    border-color: #3D9268;
+    color: #ACF0C9;
 }
 
 /* First-Time Onboarding / Quick Guide */
 .xattendo-guide-card {
-    background-color: #10151c;
-    border: 1px solid #24303e;
+    background-color: #121B2D;
+    border: 1px solid #223049;
     border-radius: 14px;
     padding: 18px;
 }
 
 .xattendo-guide-preview {
-    background-color: #161e2a;
-    border: 1px solid #243040;
+    background-color: #0B1220;
+    border: 1px solid #223049;
     border-radius: 11px;
     padding: 14px;
 }
@@ -432,36 +451,36 @@ window.xattendo-window {
 .xattendo-guide-heading {
     font-size: 17px;
     font-weight: 800;
-    color: #f0f6fc;
+    color: #E8EEF8;
 }
 
 .xattendo-guide-bullet {
     font-size: 12.5px;
-    color: #c9d1d9;
+    color: #C9D6EA;
 }
 
 .xattendo-guide-bullet-dot {
     font-size: 12px;
     font-weight: 800;
-    color: #38bdf8;
+    color: #4FB3FF;
 }
 
 .xattendo-step-dot {
     min-width: 8px;
     min-height: 8px;
     border-radius: 999px;
-    background-color: #263244;
+    background-color: #223049;
 }
 
 .xattendo-step-dot.active {
     min-width: 22px;
-    background-color: #38bdf8;
+    background-color: #4FB3FF;
 }
 
 /* In-Home Forced Update & Optional Banner */
 .xattendo-update-card {
-    background-color: #141c27;
-    border: 1px solid #1e4664;
+    background-color: #121B2D;
+    border: 1px solid #2A6FA3;
     border-radius: 12px;
     padding: 18px 16px;
 }
@@ -470,18 +489,18 @@ window.xattendo-window {
     font-family: "JetBrains Mono", "Ubuntu Mono", "DejaVu Sans Mono", monospace;
     font-size: 11px;
     font-weight: 700;
-    color: #38bdf8;
-    background-color: #102a3c;
-    border: 1px solid #1e4d6b;
+    color: #4FB3FF;
+    background-color: #102438;
+    border: 1px solid #2A6FA3;
     border-radius: 999px;
     padding: 3px 10px;
 }
 
 .xattendo-update-notes {
     font-size: 11.5px;
-    color: #c9d1d9;
-    background-color: #0e131a;
-    border: 1px solid #202a37;
+    color: #C9D6EA;
+    background-color: #0B1220;
+    border: 1px solid #223049;
     border-radius: 8px;
     padding: 8px 10px;
 }
@@ -494,55 +513,65 @@ window.xattendo-window {
 
 .xattendo-update-banner {
     background-color: #102438;
-    border: 1px solid #1e4d6b;
+    border: 1px solid #2A6FA3;
     border-radius: 10px;
     padding: 8px 10px;
 }
 
 /* Current Day Strip */
 .xattendo-today-strip {
-    background-color: #141c27;
-    border: 1px solid #243347;
+    background-color: transparent;
+    border: none;
     border-radius: 10px;
-    padding: 7px 12px;
+    padding: 2px 2px;
 }
 
 .xattendo-today-dot {
-    color: #38bdf8;
+    color: #4FB3FF;
     font-size: 10px;
 }
 
 .xattendo-today-dot.done {
-    color: #34d399;
+    color: #ACF0C9;
+}
+
+.xattendo-today-dot.off-day {
+    color: #FBD876;
 }
 
 .xattendo-today-date {
-    font-size: 12.5px;
+    font-size: 13px;
     font-weight: 700;
-    color: #f0f6fc;
+    color: #E8EEF8;
 }
 
 .xattendo-day-pill {
     font-family: "JetBrains Mono", "Ubuntu Mono", "DejaVu Sans Mono", monospace;
     font-size: 10.5px;
     font-weight: 700;
-    color: #38bdf8;
-    background-color: #102a3c;
-    border: 1px solid #1e4d6b;
+    color: #4FB3FF;
+    background-color: #142036;
+    border: 1px solid #223049;
     border-radius: 999px;
-    padding: 2px 8px;
+    padding: 3px 10px;
 }
 
 .xattendo-day-pill.done {
-    color: #34d399;
-    background-color: #0e2920;
-    border-color: #235334;
+    color: #ACF0C9;
+    background-color: #10301F;
+    border-color: #3D9268;
+}
+
+.xattendo-day-pill.off-day {
+    color: #FBD876;
+    background-color: #241D0B;
+    border-color: #6B531A;
 }
 
 .xattendo-decimal-badge {
-    background-color: #102a3c;
-    color: #38bdf8;
-    border: 1px solid #1e4d6b;
+    background-color: #142036;
+    color: #4FB3FF;
+    border: 1px solid #2A6FA3;
     border-radius: 6px;
     padding: 2px 7px;
     font-family: "JetBrains Mono", "Ubuntu Mono", "DejaVu Sans Mono", monospace;
@@ -552,9 +581,9 @@ window.xattendo-window {
 
 .xattendo-pct-pill {
     font-family: "JetBrains Mono", "Ubuntu Mono", "DejaVu Sans Mono", monospace;
-    font-size: 11px;
+    font-size: 11.5px;
     font-weight: 700;
-    color: #38bdf8;
+    color: #4FB3FF;
 }
 
 .xattendo-daily-row {
@@ -563,73 +592,77 @@ window.xattendo-window {
 }
 
 .xattendo-hero-divider {
-    background-color: #202833;
+    background-color: #223049;
     min-height: 1px;
 }
 
 .xattendo-stat-label {
-    font-size: 10px;
-    color: #7d8590;
+    font-size: 10.5px;
+    color: #9AA9C0;
 }
 
 .xattendo-stat-val {
     font-family: "JetBrains Mono", "Ubuntu Mono", "DejaVu Sans Mono", monospace;
-    font-size: 12px;
+    font-size: 12.5px;
     font-weight: 700;
-    color: #c9d1d9;
+    color: #E8EEF8;
 }
 
 .xattendo-stat-green {
-    color: #3fb950;
+    color: #ACF0C9;
 }
 
 .xattendo-stat-amber {
-    color: #d29922;
+    color: #FBD876;
 }
 
 .xattendo-stat-cyan {
-    color: #38bdf8;
+    color: #4FB3FF;
+}
+
+.xattendo-stat-goal {
+    color: #DEEAAA;
 }
 
 .xattendo-mini-clock {
     font-family: "JetBrains Mono", "Ubuntu Mono", "DejaVu Sans Mono", monospace;
     font-size: 13.5px;
     font-weight: 700;
-    color: #f0f6fc;
+    color: #E8EEF8;
 }
 
 .xattendo-mono-sm {
     font-family: "JetBrains Mono", "Ubuntu Mono", "DejaVu Sans Mono", monospace;
     font-size: 11.5px;
     font-weight: 600;
-    color: #e6edf3;
+    color: #E8EEF8;
 }
 
 /* Progress Bars */
 progressbar.xattendo-progress trough {
-    background-color: #253041;
+    background-color: #223049;
     border: none;
     border-radius: 999px;
-    min-height: 6px;
+    min-height: 7px;
 }
 
 progressbar.xattendo-progress progress {
-    background-color: #4bb8f0;
+    background-color: #4FB3FF;
     border: none;
     border-radius: 999px;
-    min-height: 6px;
+    min-height: 7px;
 }
 
 progressbar.xattendo-progress.complete progress {
-    background-color: #34d399;
+    background-color: #3D9268;
 }
 
 /* Icon & Close Buttons */
 .xattendo-icon-btn {
     background-image: none;
-    background-color: #11161d;
-    color: #c9d1d9;
-    border: 1px solid #243040;
+    background-color: #142036;
+    color: #C9D6EA;
+    border: 1px solid #223049;
     border-radius: 7px;
     padding: 2px 7px;
     min-height: 24px;
@@ -640,16 +673,16 @@ progressbar.xattendo-progress.complete progress {
 }
 
 .xattendo-icon-btn:hover {
-    background-color: #1a2330;
-    border-color: #38bdf8;
-    color: #38bdf8;
+    background-color: #1B2A45;
+    border-color: #4FB3FF;
+    color: #4FB3FF;
 }
 
 .xattendo-link-btn {
     background-image: none;
-    background-color: #132234;
-    color: #38bdf8;
-    border: 1px solid #1e4664;
+    background-color: #142036;
+    color: #4FB3FF;
+    border: 1px solid #2A6FA3;
     border-radius: 7px;
     padding: 2px 8px;
     min-height: 22px;
@@ -659,17 +692,17 @@ progressbar.xattendo-progress.complete progress {
 }
 
 .xattendo-link-btn:hover {
-    background-color: #1a314a;
-    border-color: #38bdf8;
-    color: #ffffff;
+    background-color: #1B3352;
+    border-color: #4FB3FF;
+    color: #E8EEF8;
 }
 
 /* Segmented Tabs */
 .xattendo-tab-btn {
     background-image: none;
-    background-color: #11161d;
-    color: #7d8590;
-    border: 1px solid #243040;
+    background-color: #121B2D;
+    color: #9AA9C0;
+    border: 1px solid #223049;
     border-radius: 8px;
     padding: 5px 10px;
     font-size: 11.5px;
@@ -678,14 +711,14 @@ progressbar.xattendo-progress.complete progress {
 }
 
 .xattendo-tab-btn:hover {
-    background-color: #1a2330;
-    color: #f0f6fc;
+    background-color: #142036;
+    color: #E8EEF8;
 }
 
 .xattendo-tab-btn.active {
-    background-color: #13293d;
-    border-color: #38bdf8;
-    color: #ffffff;
+    background-color: #142942;
+    border-color: #4FB3FF;
+    color: #E8EEF8;
 }
 
 /* Inputs & Switches */
@@ -693,9 +726,9 @@ entry,
 spinbutton,
 spinbutton entry {
     background-image: none;
-    background-color: #090c10;
-    color: #f0f6fc;
-    border: 1px solid #2b384a;
+    background-color: #0B1220;
+    color: #E8EEF8;
+    border: 1px solid #223049;
     border-radius: 8px;
     padding: 4px 8px;
     box-shadow: none;
@@ -713,27 +746,27 @@ spinbutton entry {
 
 spinbutton button {
     background-image: none;
-    background-color: #161d26;
-    color: #e2e8f0;
+    background-color: #142036;
+    color: #E8EEF8;
     border: none;
-    border-left: 1px solid #2b384a;
+    border-left: 1px solid #223049;
     box-shadow: none;
     padding: 4px 8px;
 }
 
 spinbutton button:hover {
-    background-color: #223044;
-    color: #38bdf8;
+    background-color: #1D2E4C;
+    color: #4FB3FF;
 }
 
 entry:focus,
 spinbutton:focus {
-    border-color: #38bdf8;
+    border-color: #4FB3FF;
 }
 
 switch {
-    background-color: #263244;
-    border: 1px solid #334155;
+    background-color: #223049;
+    border: 1px solid #2E3F5E;
     border-radius: 999px;
     color: transparent;
     min-width: 42px;
@@ -741,12 +774,12 @@ switch {
 }
 
 switch:checked {
-    background-color: #38bdf8;
-    border-color: #38bdf8;
+    background-color: #2A6FA3;
+    border-color: #4FB3FF;
 }
 
 switch slider {
-    background-color: #f8fafc;
+    background-color: #E8EEF8;
     border-radius: 999px;
     min-width: 16px;
     min-height: 16px;
@@ -756,9 +789,9 @@ switch slider {
 /* Action Buttons */
 .xattendo-btn {
     background-image: none;
-    background-color: #11161d;
-    color: #e6edf3;
-    border: 1px solid #243040;
+    background-color: #142036;
+    color: #E8EEF8;
+    border: 1px solid #223049;
     border-radius: 9px;
     padding: 5px 10px;
     font-size: 11.5px;
@@ -767,16 +800,16 @@ switch slider {
 }
 
 .xattendo-btn:hover {
-    background-color: #1a2330;
-    border-color: #38bdf8;
-    color: #ffffff;
+    background-color: #1B2B47;
+    border-color: #2A6FA3;
+    color: #FFFFFF;
 }
 
 .xattendo-btn-primary {
     background-image: none;
-    background-color: #0284c7;
-    color: #ffffff;
-    border: 1px solid #38bdf8;
+    background-color: #2A6FA3;
+    color: #FFFFFF;
+    border: 1px solid #4FB3FF;
     border-radius: 9px;
     padding: 5px 10px;
     font-size: 11.5px;
@@ -785,7 +818,31 @@ switch slider {
 }
 
 .xattendo-btn-primary:hover {
-    background-color: #0ea5e9;
+    background-color: #3583BD;
+}
+
+.xattendo-offday-btn {
+    background-image: none;
+    background-color: #142036;
+    color: #9AA9C0;
+    border: 1px solid #223049;
+    border-radius: 8px;
+    padding: 5px 4px;
+    font-size: 11px;
+    font-weight: 600;
+    box-shadow: none;
+}
+
+.xattendo-offday-btn:hover {
+    background-color: #1B2B47;
+    border-color: #2A6FA3;
+    color: #E8EEF8;
+}
+
+.xattendo-offday-btn.active {
+    background-color: #241D0B;
+    border-color: #FBD876;
+    color: #FBD876;
 }
 
 .xattendo-btn-danger:hover {
@@ -800,28 +857,28 @@ switch slider {
 
 .xattendo-account-dot {
     font-size: 11px;
-    color: #64748b;
+    color: #9AA9C0;
 }
 
 .xattendo-account-dot.linked {
-    color: #3fb950;
+    color: #ACF0C9;
 }
 
 .xattendo-account-state {
     font-size: 11px;
     font-weight: 600;
-    color: #8b97a8;
+    color: #9AA9C0;
 }
 
 .xattendo-account-state.linked {
-    color: #3fb950;
+    color: #ACF0C9;
 }
 
 .xattendo-btn-sync {
     background-image: none;
-    background-color: #f0f6fc;
-    color: #090c10;
-    border: 1px solid #f0f6fc;
+    background-color: #E8EEF8;
+    color: #0B1220;
+    border: 1px solid #E8EEF8;
     border-radius: 9px;
     padding: 7px 12px;
     font-size: 12px;
@@ -830,8 +887,8 @@ switch slider {
 }
 
 .xattendo-btn-sync:hover {
-    background-color: #ffffff;
-    border-color: #ffffff;
+    background-color: #FFFFFF;
+    border-color: #FFFFFF;
 }
 
 .xattendo-btn-danger-text {
@@ -841,7 +898,7 @@ switch slider {
 .xattendo-expander-btn {
     background-image: none;
     background-color: transparent;
-    color: #8b97a8;
+    color: #9AA9C0;
     border: none;
     border-radius: 6px;
     padding: 4px 2px;
@@ -851,14 +908,14 @@ switch slider {
 }
 
 .xattendo-expander-btn:hover {
-    color: #f0f6fc;
+    color: #E8EEF8;
 }
 
 combobox button {
     background-image: none;
-    background-color: #0d1218;
-    color: #f0f6fc;
-    border: 1px solid #2b384a;
+    background-color: #0B1220;
+    color: #E8EEF8;
+    border: 1px solid #223049;
     border-radius: 8px;
     padding: 4px 10px;
     font-size: 12px;
@@ -866,19 +923,19 @@ combobox button {
 }
 
 combobox button:hover {
-    border-color: #38bdf8;
+    border-color: #4FB3FF;
 }
 
 .xattendo-btn-pinned {
-    background-color: #102a3c;
-    border-color: #38bdf8;
-    color: #38bdf8;
+    background-color: #102438;
+    border-color: #4FB3FF;
+    color: #4FB3FF;
 }
 
 /* History & Period Tables */
 .xattendo-sched-header {
-    background-color: #11161d;
-    border-bottom: 1px solid #243040;
+    background-color: #121B2D;
+    border-bottom: 1px solid #223049;
     padding: 8px 10px;
     border-radius: 10px 10px 0 0;
 }
@@ -886,7 +943,7 @@ combobox button:hover {
 .xattendo-sched-th {
     font-size: 11.5px;
     font-weight: 700;
-    color: #38bdf8;
+    color: #4FB3FF;
 }
 
 .xattendo-sched-row {
@@ -895,60 +952,60 @@ combobox button:hover {
 }
 
 .xattendo-sched-row-alt {
-    background-color: #11161d;
+    background-color: #121B2D;
 }
 
 .xattendo-sched-row-today {
-    background-color: #102a3c;
-    border: 1px solid #38bdf8;
+    background-color: #102438;
+    border: 1px solid #2A6FA3;
 }
 
 .xattendo-sched-cell {
     font-size: 12px;
-    color: #e6edf3;
+    color: #E8EEF8;
 }
 
 .xattendo-sched-cell-mono {
     font-family: "JetBrains Mono", "Ubuntu Mono", "DejaVu Sans Mono", monospace;
     font-size: 12px;
     font-weight: 600;
-    color: #f0f6fc;
+    color: #E8EEF8;
 }
 
 /* Author / GitHub Credit Card */
 .xattendo-author-card {
-    background-color: #11161d;
-    border: 1px solid #202833;
-    border-radius: 11px;
+    background-color: #121B2D;
+    border: 1px solid #223049;
+    border-radius: 12px;
     padding: 10px 12px;
 }
 
 .xattendo-author-name {
     font-size: 13px;
     font-weight: 700;
-    color: #f0f6fc;
+    color: #E8EEF8;
 }
 
 .xattendo-author-badge {
     font-size: 10.5px;
     font-weight: 700;
-    color: #60a5fa;
-    background-color: #152942;
-    border: 1px solid #25466d;
+    color: #4FB3FF;
+    background-color: #142036;
+    border: 1px solid #2A6FA3;
     border-radius: 999px;
     padding: 1px 8px;
 }
 
 .xattendo-author-sub {
     font-size: 11px;
-    color: #8b97a8;
+    color: #9AA9C0;
 }
 
 .xattendo-github-btn {
     background-image: none;
-    background-color: #151b23;
-    color: #e6edf3;
-    border: 1px solid #2b3646;
+    background-color: #142036;
+    color: #E8EEF8;
+    border: 1px solid #223049;
     border-radius: 10px;
     padding: 6px 12px;
     font-size: 12px;
@@ -957,21 +1014,21 @@ combobox button:hover {
 }
 
 .xattendo-github-btn:hover {
-    background-color: #1d2633;
-    border-color: #38bdf8;
-    color: #ffffff;
+    background-color: #1B2B47;
+    border-color: #4FB3FF;
+    color: #FFFFFF;
 }
 
-/* Opacity Slider & Color Swatches */
+/* Sliders & Color Swatches */
 scale trough {
-    background-color: #253041;
+    background-color: #223049;
     border: none;
     border-radius: 999px;
     min-height: 6px;
 }
 
 scale highlight {
-    background-color: #38bdf8;
+    background-color: #4FB3FF;
     border: none;
     border-radius: 999px;
     min-height: 6px;
@@ -979,8 +1036,8 @@ scale highlight {
 
 scale slider {
     background-image: none;
-    background-color: #f8fafc;
-    border: 1px solid #38bdf8;
+    background-color: #E8EEF8;
+    border: 1px solid #4FB3FF;
     border-radius: 999px;
     min-width: 14px;
     min-height: 14px;
@@ -990,8 +1047,8 @@ scale slider {
 
 .xattendo-color-swatch {
     background-image: none;
-    background-color: #11161d;
-    border: 1px solid #243040;
+    background-color: #121B2D;
+    border: 1px solid #223049;
     border-radius: 8px;
     padding: 4px 6px;
     min-height: 26px;
@@ -1000,13 +1057,238 @@ scale slider {
 }
 
 .xattendo-color-swatch:hover {
-    background-color: #1a2330;
-    border-color: #64748b;
+    background-color: #142036;
+    border-color: #9AA9C0;
 }
 
 .xattendo-color-swatch.active {
-    background-color: #13293d;
-    border-color: #38bdf8;
+    background-color: #102438;
+    border-color: #4FB3FF;
+}
+
+/* 4-Tab Settings Layout */
+.xattendo-settings-tabs {
+    border-bottom: 1px solid #1E2B42;
+    background-color: #0B1220;
+}
+
+.xattendo-settings-tab-btn {
+    background-image: none;
+    background-color: transparent;
+    color: #9AA9C0;
+    border: none;
+    border-bottom: 2px solid transparent;
+    border-radius: 0px;
+    padding: 8px 6px;
+    font-size: 12px;
+    font-weight: 600;
+    box-shadow: none;
+}
+
+.xattendo-settings-tab-btn:hover {
+    color: #E8EEF8;
+}
+
+.xattendo-settings-tab-btn.active {
+    color: #4FB3FF;
+    border-bottom: 2px solid #4FB3FF;
+}
+
+.xattendo-segmented {
+    background-color: #0B1220;
+    border: 1px solid #223049;
+    border-radius: 9px;
+    padding: 2px;
+}
+
+.xattendo-seg-btn {
+    background-image: none;
+    background-color: transparent;
+    color: #9AA9C0;
+    border: none;
+    border-radius: 7px;
+    padding: 4px 10px;
+    font-size: 11.5px;
+    font-weight: 600;
+    box-shadow: none;
+}
+
+.xattendo-seg-btn:hover {
+    color: #E8EEF8;
+}
+
+.xattendo-seg-btn.active {
+    background-color: #4FB3FF;
+    color: #0B1220;
+    font-weight: 700;
+}
+
+.xattendo-stepper {
+    background-color: #0B1220;
+    border: 1px solid #223049;
+    border-radius: 8px;
+    padding: 1px 3px;
+}
+
+.xattendo-stepper-btn {
+    background-image: none;
+    background-color: transparent;
+    color: #9AA9C0;
+    border: none;
+    border-radius: 6px;
+    padding: 2px 7px;
+    min-width: 22px;
+    min-height: 22px;
+    font-size: 13px;
+    font-weight: 700;
+    box-shadow: none;
+}
+
+.xattendo-stepper-btn:hover {
+    background-color: #142036;
+    color: #4FB3FF;
+}
+
+.xattendo-stepper-val {
+    font-family: "JetBrains Mono", "Ubuntu Mono", "DejaVu Sans Mono", monospace;
+    font-size: 12px;
+    font-weight: 700;
+    color: #E8EEF8;
+    padding: 0 6px;
+}
+
+.xattendo-day-tile {
+    background-image: none;
+    background-color: #0B1220;
+    color: #E8EEF8;
+    border: 1px solid #1E2A40;
+    border-radius: 9px;
+    padding: 6px 3px;
+    box-shadow: none;
+}
+
+.xattendo-day-tile:hover {
+    background-color: #142036;
+    border-color: #2A6FA3;
+}
+
+.xattendo-day-tile.selected {
+    background-color: #122840;
+    border-color: #4FB3FF;
+}
+
+.xattendo-day-tile.off {
+    background-color: #0B1220;
+    border-color: #1A2334;
+    color: #64748B;
+}
+
+.xattendo-day-tile.off.selected {
+    border-color: #FBD876;
+}
+
+.xattendo-day-tile-name {
+    font-size: 10px;
+    font-weight: 600;
+    color: #9AA9C0;
+}
+
+.xattendo-day-tile-val {
+    font-family: "JetBrains Mono", "Ubuntu Mono", "DejaVu Sans Mono", monospace;
+    font-size: 10.5px;
+    font-weight: 700;
+    color: #E8EEF8;
+}
+
+.xattendo-day-tile.off .xattendo-day-tile-val {
+    color: #64748B;
+}
+
+.xattendo-day-tile-dot {
+    font-size: 9px;
+    color: #4FB3FF;
+}
+
+.xattendo-date-chip {
+    background-image: none;
+    background-color: #142036;
+    color: #E8EEF8;
+    border: 1px solid #223049;
+    border-radius: 999px;
+    padding: 2px 9px;
+    font-size: 11px;
+    font-weight: 600;
+    box-shadow: none;
+}
+
+.xattendo-date-chip:hover {
+    border-color: #f85149;
+    color: #fca5a5;
+}
+
+.xattendo-date-add-btn {
+    background-image: none;
+    background-color: #102438;
+    color: #4FB3FF;
+    border: 1px solid #2A6FA3;
+    border-radius: 999px;
+    padding: 2px 10px;
+    font-size: 11px;
+    font-weight: 700;
+    box-shadow: none;
+}
+
+.xattendo-date-add-btn:hover {
+    background-color: #16324E;
+}
+
+.xattendo-period-summary-bar {
+    background-color: #102438;
+    border: 1px solid #2A6FA3;
+    border-radius: 9px;
+    padding: 7px 11px;
+    color: #4FB3FF;
+    font-size: 11.5px;
+    font-weight: 600;
+}
+
+.xattendo-flat-link {
+    background-image: none;
+    background-color: transparent;
+    color: #4FB3FF;
+    border: none;
+    padding: 2px 4px;
+    font-size: 11px;
+    font-weight: 600;
+    box-shadow: none;
+}
+
+.xattendo-flat-link:hover {
+    color: #82C9FF;
+}
+
+.xattendo-flat-muted {
+    background-image: none;
+    background-color: transparent;
+    color: #9AA9C0;
+    border: none;
+    padding: 2px 4px;
+    font-size: 11px;
+    font-weight: 600;
+    box-shadow: none;
+}
+
+.xattendo-flat-muted:hover {
+    color: #E8EEF8;
+}
+
+.xattendo-badge-x {
+    background-color: #E8EEF8;
+    color: #0B1220;
+    font-weight: 900;
+    font-size: 13px;
+    border-radius: 8px;
+    padding: 5px 9px;
 }
 """
 

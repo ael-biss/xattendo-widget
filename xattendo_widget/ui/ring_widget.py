@@ -3,7 +3,7 @@
 import datetime
 import math
 import os
-from typing import List, Optional, Tuple
+from typing import Callable, Iterable, List, Optional, Set, Tuple
 
 import cairo
 import gi
@@ -12,19 +12,72 @@ gi.require_version('Gdk', '3.0')
 gi.require_version('GdkPixbuf', '2.0')
 from gi.repository import Gdk, GdkPixbuf, Gtk
 
+try:
+    gi.require_version('Rsvg', '2.0')
+    from gi.repository import Rsvg
+except (ImportError, ValueError):
+    Rsvg = None
+
+from xattendo_widget.constants import (
+    DEFAULT_IDLE_OVERLAY_COLOR,
+    DEFAULT_IDLE_OVERLAY_OPACITY,
+    DEFAULT_IDLE_OVERLAY_POS_X,
+    DEFAULT_IDLE_OVERLAY_POS_Y,
+    DEFAULT_IDLE_OVERLAY_SIZE_PCT,
+    MAX_IDLE_OVERLAY_OPACITY,
+    MAX_IDLE_OVERLAY_SIZE_PCT,
+    MIN_IDLE_OVERLAY_OPACITY,
+    MIN_IDLE_OVERLAY_SIZE_PCT,
+    PIN_ICON_PATH,
+    RELOAD_ICON_PATH,
+)
 from xattendo_widget.core.calculator import campus_now, campus_zone
+from xattendo_widget.models import normalize_hex_color, parse_hex_color
 
 
 class HeaderIcon(Gtk.DrawingArea):
-    """Crisp Cairo-rendered header icon ('pin' or 'refresh') tinted by GTK CSS color."""
+    """Crisp SVG-backed (or Cairo-fallback) header icon ('pin', 'refresh', 'update', 'external_link')."""
 
     def __init__(self, icon_name: str, size: int = 15) -> None:
         super().__init__()
         self._icon_name = icon_name
         self._size = size
         self._active = False
+        self._rsvg_handle = self._load_rsvg_handle(icon_name)
+        self._svg_pixbuf: Optional[GdkPixbuf.Pixbuf] = self._load_svg_pixbuf(icon_name, size)
         self.set_size_request(size, size)
+        self.set_halign(Gtk.Align.CENTER)
+        self.set_valign(Gtk.Align.CENTER)
         self.connect('draw', self._on_draw)
+
+    @staticmethod
+    def _icon_svg_path(icon_name: str) -> Optional[str]:
+        if icon_name == 'pin':
+            return PIN_ICON_PATH
+        if icon_name == 'refresh':
+            return RELOAD_ICON_PATH
+        return None
+
+    @classmethod
+    def _load_rsvg_handle(cls, icon_name: str):
+        path = cls._icon_svg_path(icon_name)
+        if Rsvg is not None and path and os.path.exists(path):
+            try:
+                return Rsvg.Handle.new_from_file(path)
+            except Exception:
+                return None
+        return None
+
+    @classmethod
+    def _load_svg_pixbuf(cls, icon_name: str, size: int) -> Optional[GdkPixbuf.Pixbuf]:
+        path = cls._icon_svg_path(icon_name)
+        if path and os.path.exists(path):
+            try:
+                hi_size = max(48, int(size) * 4)
+                return GdkPixbuf.Pixbuf.new_from_file_at_scale(path, hi_size, hi_size, True)
+            except Exception:
+                return None
+        return None
 
     def set_active(self, active: bool) -> None:
         val = bool(active)
@@ -38,6 +91,42 @@ class HeaderIcon(Gtk.DrawingArea):
         dim = min(w, h)
         if dim <= 2:
             return False
+
+        target = min(float(self._size), dim)
+        x0 = (w - target) / 2.0
+        y0 = (h - target) / 2.0
+        alpha = 1.0 if (self._icon_name != 'pin' or self._active) else 0.62
+
+        if self._rsvg_handle is not None:
+            ctx.save()
+            rect = Rsvg.Rectangle()
+            rect.x = x0
+            rect.y = y0
+            rect.width = target
+            rect.height = target
+            if alpha < 0.999:
+                ctx.push_group()
+                self._rsvg_handle.render_document(ctx, rect)
+                ctx.pop_group_to_source()
+                ctx.paint_with_alpha(alpha)
+            else:
+                self._rsvg_handle.render_document(ctx, rect)
+            ctx.restore()
+            return False
+
+        if self._svg_pixbuf is not None:
+            pw = float(self._svg_pixbuf.get_width())
+            ph = float(self._svg_pixbuf.get_height())
+            if pw > 0 and ph > 0:
+                ctx.save()
+                ctx.translate(w / 2.0, h / 2.0)
+                scale = min(target / pw, target / ph)
+                ctx.scale(scale, scale)
+                Gdk.cairo_set_source_pixbuf(ctx, self._svg_pixbuf, -pw / 2.0, -ph / 2.0)
+                ctx.get_source().set_filter(cairo.FILTER_BEST)
+                ctx.paint_with_alpha(alpha)
+                ctx.restore()
+                return False
 
         rgba = self.get_style_context().get_color(self.get_state_flags())
         ctx.set_source_rgba(rgba.red, rgba.green, rgba.blue, rgba.alpha)
@@ -149,7 +238,7 @@ class ProgressRing(Gtk.DrawingArea):
 
     def set_state(self, fraction: float, state: str) -> None:
         clamped = max(0.0, min(1.0, float(fraction)))
-        norm_state = state if state in ('active', 'locked', 'done', 'alert', 'alert_bright') else 'active'
+        norm_state = state if state in ('active', 'locked', 'done', 'off', 'alert', 'alert_bright') else 'active'
         if norm_state != self._state or abs(clamped - self._fraction) >= 0.005:
             self._fraction = clamped
             self._state = norm_state
@@ -170,15 +259,15 @@ class ProgressRing(Gtk.DrawingArea):
         ctx.set_antialias(cairo.ANTIALIAS_BEST)
 
         # Track circle
-        track_alpha = 0.35 if self._state == 'alert_bright' else 0.20
-        ctx.set_source_rgba(1.0, 1.0, 1.0, track_alpha)
+        track_alpha = 0.35 if self._state == 'alert_bright' else 0.22
+        ctx.set_source_rgba(0.910, 0.933, 0.973, track_alpha)
         ctx.set_line_width(stroke_w)
         ctx.arc(cx, cy, radius, 0, 2.0 * math.pi)
         ctx.stroke()
 
         if self._state == 'done':
-            # Full emerald green ring + checkmark
-            ctx.set_source_rgb(0.247, 0.725, 0.314)  # #3fb950
+            # Full mint/emerald green ring + checkmark (#ACF0C9)
+            ctx.set_source_rgb(0.675, 0.941, 0.788)  # #ACF0C9
             ctx.set_line_width(stroke_w)
             ctx.arc(cx, cy, radius, 0, 2.0 * math.pi)
             ctx.stroke()
@@ -192,15 +281,17 @@ class ProgressRing(Gtk.DrawingArea):
             ctx.stroke()
             return False
 
-        # Active (sky cyan #38bdf8), Locked (amber #d29922), Alert (#ef4444 / #ffffff)
+        # Active (#4FB3FF), Locked (#FBD876), Off (#DEEAAA), Alert (#ef4444 / #ffffff)
         if self._state == 'alert_bright':
             r, g, b = (1.0, 1.0, 1.0)
         elif self._state == 'alert':
             r, g, b = (0.937, 0.267, 0.267)
         elif self._state == 'locked':
-            r, g, b = (0.824, 0.600, 0.133)
+            r, g, b = (0.984, 0.847, 0.463)  # #FBD876
+        elif self._state == 'off':
+            r, g, b = (0.871, 0.918, 0.667)  # #DEEAAA
         else:
-            r, g, b = (0.220, 0.741, 0.973)
+            r, g, b = (0.310, 0.702, 1.000)  # #4FB3FF
 
         # Progress arc starting at 12 o'clock (-pi/2)
         arc_frac = max(0.03, self._fraction)
@@ -267,13 +358,13 @@ class DayTimeline(Gtk.DrawingArea):
         bar_h = 22.0
         span = max(1.0, self._win_end - self._win_start)
 
-        # Background track
-        ctx.set_source_rgb(0.137, 0.180, 0.247)  # #232e3f
-        _rounded_rect(ctx, 0.0, 0.0, w, bar_h, 5.0)
+        # Background track (#0B1220)
+        ctx.set_source_rgb(0.043, 0.071, 0.125)
+        _rounded_rect(ctx, 0.0, 0.0, w, bar_h, 6.0)
         ctx.fill()
 
-        # Active sky-blue blocks
-        ctx.set_source_rgb(0.294, 0.722, 0.941)  # #4bb8f0
+        # Active sky-blue blocks (#4FB3FF)
+        ctx.set_source_rgb(0.310, 0.702, 1.000)
         for a, b in self._segments:
             x1 = max(0.0, min(w, ((a - self._win_start) / span) * w))
             x2 = max(0.0, min(w, ((b - self._win_start) / span) * w))
@@ -283,35 +374,31 @@ class DayTimeline(Gtk.DrawingArea):
             _rounded_rect(ctx, x1, 0.0, seg_w, bar_h, 4.0)
             ctx.fill()
 
-        # Green 'now' marker
+        # Mint 'now' marker (#ACF0C9)
         if self._win_start <= self._now_ts <= self._win_end:
             nx = ((self._now_ts - self._win_start) / span) * w
             nx = max(1.0, min(w - 2.0, nx))
-            ctx.set_source_rgb(0.204, 0.827, 0.600)  # #34d399
+            ctx.set_source_rgb(0.675, 0.941, 0.788)
             ctx.rectangle(nx - 1.0, 0.0, 2.0, bar_h)
             ctx.fill()
 
-        # Subtle dashed emerald 'ETA' goal marker
+        # Subtle emerald 'ETA' goal marker (#3D9268)
         if self._eta_ts is not None and self._win_start <= self._eta_ts <= self._win_end:
             ex = ((self._eta_ts - self._win_start) / span) * w
             ex = max(2.0, min(w - 2.0, ex))
             ctx.save()
-            ctx.set_source_rgba(0.204, 0.827, 0.600, 0.85)
+            ctx.set_source_rgba(0.239, 0.573, 0.408, 0.95)
             ctx.set_line_width(1.5)
-            ctx.set_dash([3.0, 2.5])
             ctx.move_to(ex, 0.0)
             ctx.line_to(ex, bar_h)
             ctx.stroke()
-            ctx.set_dash([])
-            ctx.arc(ex, 2.5, 2.2, 0.0, 2.0 * math.pi)
-            ctx.fill()
             ctx.restore()
 
-        # Time tick labels
+        # Time tick labels (#9AA9C0)
         zone = campus_zone()
         ctx.select_font_face('DejaVu Sans Mono', cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
         ctx.set_font_size(10.0)
-        ctx.set_source_rgb(0.392, 0.455, 0.545)  # #64748b
+        ctx.set_source_rgb(0.604, 0.663, 0.753)
 
         for idx in range(4):
             frac = idx / 3.0
@@ -331,7 +418,7 @@ class DayTimeline(Gtk.DrawingArea):
 
 
 class CountedDaysBar(Gtk.DrawingArea):
-    """7-segment horizontal progress indicator with numbered days and clear current-day highlight."""
+    """7-segment horizontal progress indicator with numbered days, off-day markers, and active highlight."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -339,6 +426,7 @@ class CountedDaysBar(Gtk.DrawingArea):
         self._total = 7
         self._current_day: Optional[int] = None
         self._today_done = False
+        self._skipped_indices: Set[int] = set()
         self.set_size_request(-1, 22)
         self.connect('draw', self._on_draw)
 
@@ -348,6 +436,7 @@ class CountedDaysBar(Gtk.DrawingArea):
         total: int = 7,
         current_day: Optional[int] = None,
         today_done: bool = False,
+        skipped_indices: Optional[Iterable[int]] = None,
     ) -> None:
         self._counted = max(0, int(counted))
         self._total = max(1, int(total))
@@ -357,6 +446,9 @@ class CountedDaysBar(Gtk.DrawingArea):
             else None
         )
         self._today_done = bool(today_done)
+        self._skipped_indices = {
+            int(i) for i in (skipped_indices or ()) if 0 <= int(i) < self._total
+        }
         self.queue_draw()
 
     def _on_draw(self, _widget, ctx: cairo.Context) -> bool:
@@ -378,27 +470,41 @@ class CountedDaysBar(Gtk.DrawingArea):
             x = i * (seg_w + gap)
             is_cur = (i == cur_idx)
             is_counted = (i < self._counted)
+            is_skipped = (i in self._skipped_indices)
 
             if is_cur:
-                if self._today_done or is_counted:
-                    ctx.set_source_rgb(0.204, 0.827, 0.600)  # #34d399 emerald
+                if is_skipped and not self._today_done:
+                    ctx.set_source_rgb(0.141, 0.114, 0.043)  # #241D0B off-day fill
                     _rounded_rect(ctx, x, y, seg_w, seg_h, 2.5)
                     ctx.fill()
-                    ctx.set_source_rgb(0.431, 0.906, 0.718)
+                    ctx.set_source_rgb(0.984, 0.847, 0.463)  # #FBD876 border
+                elif self._today_done or is_counted:
+                    ctx.set_source_rgb(0.675, 0.941, 0.788)  # #ACF0C9 mint
+                    _rounded_rect(ctx, x, y, seg_w, seg_h, 2.5)
+                    ctx.fill()
+                    ctx.set_source_rgb(0.239, 0.573, 0.408)  # #3D9268
                 else:
-                    ctx.set_source_rgb(0.090, 0.216, 0.322)  # #173752 active today fill
+                    ctx.set_source_rgb(0.078, 0.125, 0.212)  # #142036 active today fill
                     _rounded_rect(ctx, x, y, seg_w, seg_h, 2.5)
                     ctx.fill()
-                    ctx.set_source_rgb(0.490, 0.827, 0.988)  # #7dd3fc bright cyan border
+                    ctx.set_source_rgb(0.310, 0.702, 1.000)  # #4FB3FF border
                 ctx.set_line_width(1.2)
                 _rounded_rect(ctx, x + 0.5, y + 0.5, max(2.0, seg_w - 1.0), seg_h - 1.0, 2.2)
                 ctx.stroke()
             elif is_counted:
-                ctx.set_source_rgb(0.294, 0.722, 0.941)  # #4bb8f0
+                ctx.set_source_rgb(0.310, 0.702, 1.000)  # #4FB3FF
                 _rounded_rect(ctx, x, y, seg_w, seg_h, 2.5)
                 ctx.fill()
+            elif is_skipped:
+                ctx.set_source_rgb(0.098, 0.133, 0.204)
+                _rounded_rect(ctx, x, y, seg_w, seg_h, 2.5)
+                ctx.fill()
+                ctx.set_source_rgba(0.984, 0.847, 0.463, 0.55)  # #FBD876 off-day outline
+                ctx.set_line_width(1.0)
+                _rounded_rect(ctx, x + 0.5, y + 0.5, max(2.0, seg_w - 1.0), seg_h - 1.0, 2.2)
+                ctx.stroke()
             else:
-                ctx.set_source_rgb(0.153, 0.204, 0.275)  # #273446
+                ctx.set_source_rgb(0.133, 0.188, 0.286)  # #223049
                 _rounded_rect(ctx, x, y, seg_w, seg_h, 2.5)
                 ctx.fill()
 
@@ -407,11 +513,13 @@ class CountedDaysBar(Gtk.DrawingArea):
             tx = x + (seg_w - ext.width) / 2.0 - ext.x_bearing
             ty = y + seg_h + 10.5
             if is_cur:
-                ctx.set_source_rgb(0.941, 0.965, 0.988)  # #f0f6fc bright white
+                ctx.set_source_rgb(0.984, 0.847, 0.463) if (is_skipped and not self._today_done) else ctx.set_source_rgb(0.910, 0.933, 0.973)
+            elif is_skipped:
+                ctx.set_source_rgba(0.984, 0.847, 0.463, 0.75)  # #FBD876
             elif is_counted:
-                ctx.set_source_rgb(0.545, 0.592, 0.659)  # #8b97a8
+                ctx.set_source_rgb(0.604, 0.663, 0.753)  # #9AA9C0
             else:
-                ctx.set_source_rgb(0.392, 0.455, 0.545)  # #64748b
+                ctx.set_source_rgb(0.420, 0.490, 0.600)
             ctx.move_to(tx, ty)
             ctx.show_text(num_str)
 
@@ -478,5 +586,134 @@ class CircularAvatar(Gtk.DrawingArea):
         ctx.set_source_rgba(0.580, 0.639, 0.722, 0.35)
         ctx.set_line_width(1.2)
         ctx.arc(cx, cy, r, 0.0, 2.0 * math.pi)
+        ctx.stroke()
+        return False
+
+
+class OverlaySizePreview(Gtk.DrawingArea):
+    """Mini monitor thumbnail previewing overlay size, position, color, and opacity (draggable)."""
+
+    def __init__(
+        self,
+        width: int = 116,
+        height: int = 66,
+        on_position_changed: Optional[Callable[[float, float], None]] = None,
+    ) -> None:
+        super().__init__()
+        self._color_hex: str = DEFAULT_IDLE_OVERLAY_COLOR
+        self._rgb: Tuple[float, float, float] = parse_hex_color(self._color_hex)
+        self._opacity: float = DEFAULT_IDLE_OVERLAY_OPACITY
+        self._size_pct: int = DEFAULT_IDLE_OVERLAY_SIZE_PCT
+        self._pos_x: float = DEFAULT_IDLE_OVERLAY_POS_X
+        self._pos_y: float = DEFAULT_IDLE_OVERLAY_POS_Y
+        self._dragging: bool = False
+        self._on_position_changed = on_position_changed
+        self.set_size_request(width, height)
+        self.set_valign(Gtk.Align.CENTER)
+        self.add_events(
+            Gdk.EventMask.BUTTON_PRESS_MASK
+            | Gdk.EventMask.BUTTON_RELEASE_MASK
+            | Gdk.EventMask.POINTER_MOTION_MASK
+        )
+        self.connect('draw', self._on_draw)
+        self.connect('button-press-event', self._on_button_press)
+        self.connect('motion-notify-event', self._on_motion)
+        self.connect('button-release-event', self._on_button_release)
+
+    def set_preview(
+        self,
+        color_hex: str,
+        opacity: float,
+        size_pct: int,
+        pos_x: Optional[float] = None,
+        pos_y: Optional[float] = None,
+    ) -> None:
+        self._color_hex = normalize_hex_color(color_hex, DEFAULT_IDLE_OVERLAY_COLOR)
+        self._rgb = parse_hex_color(self._color_hex)
+        self._opacity = max(MIN_IDLE_OVERLAY_OPACITY, min(MAX_IDLE_OVERLAY_OPACITY, float(opacity)))
+        self._size_pct = max(MIN_IDLE_OVERLAY_SIZE_PCT, min(MAX_IDLE_OVERLAY_SIZE_PCT, int(size_pct)))
+        if pos_x is not None:
+            self._pos_x = max(0.0, min(1.0, float(pos_x)))
+        if pos_y is not None:
+            self._pos_y = max(0.0, min(1.0, float(pos_y)))
+        self.queue_draw()
+
+    def _box_metrics(self, w: float, h: float) -> Tuple[float, float, float, float, float]:
+        pad = 6.0
+        inner_w = max(8.0, w - 2.0 * pad)
+        inner_h = max(8.0, h - 2.0 * pad)
+        frac = self._size_pct / 100.0
+        ow = inner_w if self._size_pct >= MAX_IDLE_OVERLAY_SIZE_PCT else max(10.0, inner_w * frac)
+        oh = inner_h if self._size_pct >= MAX_IDLE_OVERLAY_SIZE_PCT else max(8.0, inner_h * frac)
+        return (pad, inner_w, inner_h, ow, oh)
+
+    def _update_pos_from_pointer(self, ex: float, ey: float) -> None:
+        if self._size_pct >= MAX_IDLE_OVERLAY_SIZE_PCT:
+            return
+        w = float(self.get_allocated_width())
+        h = float(self.get_allocated_height())
+        pad, inner_w, inner_h, ow, oh = self._box_metrics(w, h)
+        avail_x = max(1.0, inner_w - ow)
+        avail_y = max(1.0, inner_h - oh)
+        px = max(0.0, min(1.0, (ex - pad - ow / 2.0) / avail_x))
+        py = max(0.0, min(1.0, (ey - pad - oh / 2.0) / avail_y))
+        self._pos_x = round(px, 2)
+        self._pos_y = round(py, 2)
+        self.queue_draw()
+        if self._on_position_changed is not None:
+            self._on_position_changed(self._pos_x, self._pos_y)
+
+    def _on_button_press(self, _widget, event) -> bool:
+        if event.button == 1 and self._size_pct < MAX_IDLE_OVERLAY_SIZE_PCT:
+            self._dragging = True
+            self._update_pos_from_pointer(event.x, event.y)
+            return True
+        return False
+
+    def _on_motion(self, _widget, event) -> bool:
+        if self._dragging:
+            self._update_pos_from_pointer(event.x, event.y)
+            return True
+        return False
+
+    def _on_button_release(self, _widget, event) -> bool:
+        if event.button == 1 and self._dragging:
+            self._dragging = False
+            self._update_pos_from_pointer(event.x, event.y)
+            return True
+        return False
+
+    def _on_draw(self, _widget, ctx: cairo.Context) -> bool:
+        w = float(self.get_allocated_width())
+        h = float(self.get_allocated_height())
+        if w <= 10 or h <= 10:
+            return False
+
+        ctx.set_antialias(cairo.ANTIALIAS_BEST)
+        # Monitor frame
+        ctx.set_source_rgb(0.043, 0.071, 0.125)  # #0B1220
+        _rounded_rect(ctx, 0.5, 0.5, w - 1.0, h - 1.0, 8.0)
+        ctx.fill_preserve()
+        ctx.set_source_rgb(0.133, 0.188, 0.286)  # #223049
+        ctx.set_line_width(1.0)
+        ctx.stroke()
+
+        # Scaled & positioned overlay rectangle inside frame
+        pad, inner_w, inner_h, ow, oh = self._box_metrics(w, h)
+        if self._size_pct >= MAX_IDLE_OVERLAY_SIZE_PCT:
+            ox = (w - ow) / 2.0
+            oy = (h - oh) / 2.0
+        else:
+            ox = pad + (inner_w - ow) * self._pos_x
+            oy = pad + (inner_h - oh) * self._pos_y
+        rad = 4.0 if self._size_pct >= MAX_IDLE_OVERLAY_SIZE_PCT else 3.0
+
+        r, g, b = self._rgb
+        fill_a = max(0.18, min(0.85, self._opacity * 1.4))
+        ctx.set_source_rgba(r, g, b, fill_a)
+        _rounded_rect(ctx, ox, oy, ow, oh, rad)
+        ctx.fill_preserve()
+        ctx.set_source_rgba(r, g, b, min(0.95, fill_a + 0.30))
+        ctx.set_line_width(1.4)
         ctx.stroke()
         return False

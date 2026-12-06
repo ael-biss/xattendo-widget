@@ -44,7 +44,14 @@ def build() -> None:
         )
 
         # Copy runtime SVG & PNG assets
-        runtime_assets = ('xattendo.svg', 'xattendo_done.svg', 'xattendo_alert.svg', 'author_avatar.png')
+        runtime_assets = (
+            'xattendo.svg',
+            'xattendo_done.svg',
+            'xattendo_alert.svg',
+            'pin_icon.svg',
+            'reload_icon.svg',
+            'author_avatar.png',
+        )
         out_assets = os.path.join(stage_dir, 'assets')
         os.makedirs(out_assets, exist_ok=True)
         for asset_name in runtime_assets:

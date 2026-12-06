@@ -10,12 +10,26 @@ from xattendo_widget.constants import (
     DEFAULT_IDLE_FLASH_SECONDS,
     DEFAULT_IDLE_OVERLAY_COLOR,
     DEFAULT_IDLE_OVERLAY_OPACITY,
+    DEFAULT_IDLE_OVERLAY_POS_X,
+    DEFAULT_IDLE_OVERLAY_POS_Y,
+    DEFAULT_IDLE_OVERLAY_SIZE_PCT,
+    DEFAULT_MANUAL_DAILY_TARGET_MINUTES,
     DEFAULT_PERIOD_TARGET_HOURS,
     DEFAULT_REFRESH_INTERVAL,
+    DEFAULT_SOUND_ENABLED,
+    DEFAULT_SOUND_PRESET,
+    DEFAULT_SOUND_VOLUME,
     MAX_IDLE_FLASH_SECONDS,
     MAX_IDLE_OVERLAY_OPACITY,
+    MAX_IDLE_OVERLAY_SIZE_PCT,
+    MAX_MANUAL_DAILY_TARGET_MINUTES,
+    MAX_SOUND_VOLUME,
     MIN_IDLE_FLASH_SECONDS,
     MIN_IDLE_OVERLAY_OPACITY,
+    MIN_IDLE_OVERLAY_SIZE_PCT,
+    MIN_MANUAL_DAILY_TARGET_MINUTES,
+    MIN_SOUND_VOLUME,
+    VALID_SOUND_PRESETS,
 )
 from xattendo_widget.i18n import normalize_lang
 
@@ -61,11 +75,24 @@ class UserConfig:
     top_bar_x: Optional[int] = None
     position_locked: bool = False
     show_pill_eta: bool = True
-    idle_flash_enabled: bool = True
+    idle_flash_enabled: bool = False
     idle_flash_seconds: int = DEFAULT_IDLE_FLASH_SECONDS
     idle_overlay_enabled: bool = True
     idle_overlay_color: str = DEFAULT_IDLE_OVERLAY_COLOR
     idle_overlay_opacity: float = DEFAULT_IDLE_OVERLAY_OPACITY
+    idle_overlay_size_pct: int = DEFAULT_IDLE_OVERLAY_SIZE_PCT
+    idle_overlay_pos_x: float = DEFAULT_IDLE_OVERLAY_POS_X
+    idle_overlay_pos_y: float = DEFAULT_IDLE_OVERLAY_POS_Y
+    manual_daily_target_enabled: bool = False
+    manual_daily_target_minutes: int = DEFAULT_MANUAL_DAILY_TARGET_MINUTES
+    manual_daily_targets: Dict[int, int] = field(default_factory=dict)
+    off_weekdays: List[int] = field(default_factory=list)
+    skipped_dates: List[str] = field(default_factory=list)
+    skip_off_days_in_period: bool = True
+    silence_idle_on_off_days: bool = True
+    sound_enabled: bool = DEFAULT_SOUND_ENABLED
+    sound_volume: int = DEFAULT_SOUND_VOLUME
+    sound_preset: str = DEFAULT_SOUND_PRESET
     onboarding_completed: bool = False
     language: str = 'en'
     period_start_weekday: Optional[int] = None
@@ -96,6 +123,23 @@ class UserConfig:
             'idleOverlayEnabled': self.idle_overlay_enabled,
             'idleOverlayColor': normalize_hex_color(self.idle_overlay_color),
             'idleOverlayOpacity': round(float(self.idle_overlay_opacity), 2),
+            'idleOverlaySizePct': int(self.idle_overlay_size_pct),
+            'idleOverlayPosX': round(max(0.0, min(1.0, float(self.idle_overlay_pos_x))), 2),
+            'idleOverlayPosY': round(max(0.0, min(1.0, float(self.idle_overlay_pos_y))), 2),
+            'manualDailyTargetEnabled': self.manual_daily_target_enabled,
+            'manualDailyTargetMinutes': int(self.manual_daily_target_minutes),
+            'manualDailyTargets': {
+                str(int(k)): max(MIN_MANUAL_DAILY_TARGET_MINUTES, min(MAX_MANUAL_DAILY_TARGET_MINUTES, int(v)))
+                for k, v in sorted(self.manual_daily_targets.items())
+                if isinstance(k, int) and not isinstance(k, bool) and 0 <= k <= 6 and isinstance(v, int) and not isinstance(v, bool)
+            },
+            'offWeekdays': sorted({int(d) for d in self.off_weekdays if isinstance(d, int) and not isinstance(d, bool) and 0 <= d <= 6}),
+            'skippedDates': sorted({str(d)[:10] for d in self.skipped_dates if isinstance(d, str) and len(d.strip()) >= 10}),
+            'skipOffDaysInPeriod': self.skip_off_days_in_period,
+            'silenceIdleOnOffDays': self.silence_idle_on_off_days,
+            'soundEnabled': self.sound_enabled,
+            'soundVolume': int(self.sound_volume),
+            'soundPreset': self.sound_preset if self.sound_preset in VALID_SOUND_PRESETS else DEFAULT_SOUND_PRESET,
             'onboardingCompleted': self.onboarding_completed,
             'language': normalize_lang(self.language),
             'periodStartWeekday': self.period_start_weekday,
@@ -167,6 +211,72 @@ class UserConfig:
             overlay_opacity = DEFAULT_IDLE_OVERLAY_OPACITY
         overlay_opacity = round(max(MIN_IDLE_OVERLAY_OPACITY, min(MAX_IDLE_OVERLAY_OPACITY, overlay_opacity)), 2)
 
+        try:
+            raw_size = data.get('idleOverlaySizePct', DEFAULT_IDLE_OVERLAY_SIZE_PCT)
+            overlay_size = int(raw_size) if not isinstance(raw_size, bool) else DEFAULT_IDLE_OVERLAY_SIZE_PCT
+        except (TypeError, ValueError):
+            overlay_size = DEFAULT_IDLE_OVERLAY_SIZE_PCT
+        overlay_size = max(MIN_IDLE_OVERLAY_SIZE_PCT, min(MAX_IDLE_OVERLAY_SIZE_PCT, overlay_size))
+
+        def _clean_unit_float(raw: object, default: float) -> float:
+            try:
+                val = float(raw) if not isinstance(raw, bool) and raw is not None else default
+            except (TypeError, ValueError):
+                val = default
+            return round(max(0.0, min(1.0, val)), 2)
+
+        overlay_pos_x = _clean_unit_float(data.get('idleOverlayPosX'), DEFAULT_IDLE_OVERLAY_POS_X)
+        overlay_pos_y = _clean_unit_float(data.get('idleOverlayPosY'), DEFAULT_IDLE_OVERLAY_POS_Y)
+
+        try:
+            raw_manual_min = data.get('manualDailyTargetMinutes', DEFAULT_MANUAL_DAILY_TARGET_MINUTES)
+            manual_min = int(raw_manual_min) if not isinstance(raw_manual_min, bool) else DEFAULT_MANUAL_DAILY_TARGET_MINUTES
+        except (TypeError, ValueError):
+            manual_min = DEFAULT_MANUAL_DAILY_TARGET_MINUTES
+        manual_min = max(MIN_MANUAL_DAILY_TARGET_MINUTES, min(MAX_MANUAL_DAILY_TARGET_MINUTES, manual_min))
+
+        raw_manual_targets = data.get('manualDailyTargets', {})
+        manual_daily_targets: Dict[int, int] = {}
+        if isinstance(raw_manual_targets, dict):
+            for rk, rv in raw_manual_targets.items():
+                try:
+                    if isinstance(rk, bool) or isinstance(rv, bool):
+                        continue
+                    wd_k = int(rk)
+                    mins_v = int(rv)
+                    if 0 <= wd_k <= 6:
+                        manual_daily_targets[wd_k] = max(
+                            MIN_MANUAL_DAILY_TARGET_MINUTES,
+                            min(MAX_MANUAL_DAILY_TARGET_MINUTES, mins_v),
+                        )
+                except (TypeError, ValueError):
+                    continue
+
+        raw_off_wd = data.get('offWeekdays', [])
+        off_weekdays: List[int] = []
+        if isinstance(raw_off_wd, list):
+            off_weekdays = sorted({
+                item for item in raw_off_wd
+                if isinstance(item, int) and not isinstance(item, bool) and 0 <= item <= 6
+            })
+
+        raw_skipped = data.get('skippedDates', [])
+        skipped_dates: List[str] = []
+        if isinstance(raw_skipped, list):
+            cleaned = {_clean_iso_date(item) for item in raw_skipped}
+            skipped_dates = sorted(d for d in cleaned if d)
+
+        try:
+            raw_vol = data.get('soundVolume', DEFAULT_SOUND_VOLUME)
+            sound_vol = int(raw_vol) if not isinstance(raw_vol, bool) else DEFAULT_SOUND_VOLUME
+        except (TypeError, ValueError):
+            sound_vol = DEFAULT_SOUND_VOLUME
+        sound_vol = max(MIN_SOUND_VOLUME, min(MAX_SOUND_VOLUME, sound_vol))
+
+        sound_preset = str(data.get('soundPreset', DEFAULT_SOUND_PRESET) or DEFAULT_SOUND_PRESET).strip().lower()
+        if sound_preset not in VALID_SOUND_PRESETS:
+            sound_preset = DEFAULT_SOUND_PRESET
+
         return cls(
             refresh_interval_seconds=refresh_sec,
             pill_display_mode=mode,
@@ -185,11 +295,24 @@ class UserConfig:
             top_bar_x=tbx if isinstance(tbx, int) else None,
             position_locked=bool(data.get('positionLocked', False)),
             show_pill_eta=bool(data.get('showPillEta', True)),
-            idle_flash_enabled=bool(data.get('idleFlashEnabled', True)),
+            idle_flash_enabled=bool(data.get('idleFlashEnabled', False)),
             idle_flash_seconds=idle_sec,
             idle_overlay_enabled=bool(data.get('idleOverlayEnabled', True)),
             idle_overlay_color=normalize_hex_color(data.get('idleOverlayColor')),
             idle_overlay_opacity=overlay_opacity,
+            idle_overlay_size_pct=overlay_size,
+            idle_overlay_pos_x=overlay_pos_x,
+            idle_overlay_pos_y=overlay_pos_y,
+            manual_daily_target_enabled=bool(data.get('manualDailyTargetEnabled', False)),
+            manual_daily_target_minutes=manual_min,
+            manual_daily_targets=manual_daily_targets,
+            off_weekdays=off_weekdays,
+            skipped_dates=skipped_dates,
+            skip_off_days_in_period=bool(data.get('skipOffDaysInPeriod', True)),
+            silence_idle_on_off_days=bool(data.get('silenceIdleOnOffDays', True)),
+            sound_enabled=bool(data.get('soundEnabled', DEFAULT_SOUND_ENABLED)),
+            sound_volume=sound_vol,
+            sound_preset=sound_preset,
             onboarding_completed=bool(data.get('onboardingCompleted', False)),
             language=normalize_lang(data.get('language', 'en')),
             period_start_weekday=period_wd,
@@ -253,6 +376,8 @@ class DailyTargetProgress:
     remaining_today_seconds: float
     fraction: float
     done: bool
+    is_manual_target: bool = False
+    is_off_day: bool = False
 
 
 @dataclass(frozen=True)
