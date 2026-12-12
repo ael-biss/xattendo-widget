@@ -17,9 +17,15 @@ Most of my day is spent inside the terminal and VS Code, so opening a browser ta
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/overview.png" alt="Xattendo Overview Popup" width="380" />
+  <img src="docs/screenshots/overview.png" alt="Xattendo Overview Popup" width="360" />
   &nbsp;&nbsp;
-  <img src="docs/screenshots/guide.png" alt="First-Time Quick Guide" width="460" />
+  <img src="docs/screenshots/overview_hover.png" alt="Hover-Interactive Overview Card" width="360" />
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/settings.png" alt="Unified 4-Tab Settings (Goals)" width="390" />
+  &nbsp;&nbsp;
+  <img src="docs/screenshots/guide.png" alt="First-Time Quick Guide" width="430" />
 </p>
 
 ---
@@ -32,7 +38,7 @@ Most of my day is spent inside the terminal and VS Code, so opening a browser ta
 curl -fsSL https://raw.githubusercontent.com/ael-biss/xattendo-widget/main/install.sh | bash
 ```
 
-Downloads the latest `xattendo-widget.pyz` release to `~/.local/bin/xattendo-widget`, enables login autostart in `~/.config/autostart/xattendo-desktop-widget.desktop`, and starts the widget immediately.
+Downloads the latest `xattendo-widget.pyz` release to `~/.local/bin/xattendo-widget`, enables login autostart in `~/.config/autostart/xattendo-desktop-widget.desktop`, adds the app launcher at `~/.local/share/applications/xattendo-desktop-widget.desktop`, and starts the widget immediately.
 
 ### Install From Source
 
@@ -53,26 +59,30 @@ make uninstall
 ## How to Use
 
 ### 1. Top-Bar Pill & Controls
-- **Left-click** the pill to open the **Overview / Sessions** popup.
+- **Left-click** the pill to open the **Overview** popup (with unified inline **Settings** in the bottom bar `Overview | Settings`).
 - **Drag** left/right in the top bar (or anywhere in floating mode) to reposition it, and click the **Pin** icon in the popup header to lock its position.
-- **Right-click** the pill to open **Settings** — click anywhere outside Settings or Popup to dismiss it.
+- **Right-click** the pill (or click **Settings** in the popup) to open inline **Settings** — click anywhere outside Overview (or press `Esc`) to dismiss.
 - **Pill colors**:
-  - **Blue**: Active session, tracking normally (`02:06:11 → 15:51`).
+  - **Blue**: Active session, tracking normally (`02:06:11 → 12:18`).
   - **Amber**: Workstation locked (`Locked | 02:06:11`).
-  - **Green**: Daily goal reached (`Done | 05:10:00 ✓ 15:51`).
+  - **Green**: Daily goal reached (`Done | 05:10:00 ✓ 12:18`).
+  - **Red pulse**: Pre-lock idle flash warning before `ft_lock` auto-lock kicks in.
   - **Update badge (`↑ vX.Y.Z`)**: A new release is ready to install.
 
-### 2. Current Day & Daily Goal Finish Time (`→ 12:45`)
-- **Today Strip**: Prominently shows the current weekday, date, and your exact period day (`Saturday, Nov 28 · Day 4 of 7`).
-- **Numbered 7-Day Bar (`1–7`)**: Highlights the exact day you are currently in so you always know where you stand in your personal 7-day Attendo period.
-- **Finish ETA**: Displays the exact clock time you will hit today's goal right on the top-bar pill (`→ 15:51`), on the Home badge (`Done @ 15:51`), and as a dashed emerald marker on your daily timeline.
+### 2. Hover-Interactive Overview & Daily Goals
+- **Today Strip**: Prominently shows the current weekday, date, and your exact period day (`Saturday, Dec 12 · Day 4 of 7`).
+- **Hover-Interactive Cards**: Clean at-a-glance cards for **Today's active time**, **Attendo period**, and **1337 Attendo · this week** (numbered `1–7` bar) — hover any card to reveal live `HH:MM:SS`, remaining time, `Done at HH:MM` finish ETA, daily pace, or weekday labels.
+- **Per-Day Goals & Off Days**: Customize daily targets per weekday or mark recurring/one-off off days in **Settings → Goals**; remaining period hours automatically rebalance across working days.
 
-### 3. Link 42 Intra & 1337 Attendo (Any Browser)
+### 3. Pre-Lock Idle Warning
+- **Idle Flash & Screen Overlay**: Flashes the top-bar pill red before `ft_lock` auto-lock kicks in, with an optional movable and resizable **Screen Overlay** (visible even over fullscreen videos) and opt-in **Alert Sound** under **Settings → Alerts**.
+
+### 4. Link 42 Intra & 1337 Attendo (Any Browser)
 - **Automatic Cookie Sync**: Reads signed-in sessions from **Brave**, **Firefox**, **Chrome**, **Chromium**, **Vivaldi**, **Opera**, **Edge**, **Zen Browser**, **LibreWolf**, **Floorp**, and **Waterfox** (pure-Python decryption, zero `pip` dependencies).
 - **Universal 1-Click Sign-In**: Using another browser or want instant linking? Click **Sign in (Attendo & 42 Intra)** in Settings (or `Link ↗` on the cards) to sign in once inside the built-in window and sync both accounts automatically.
 
-### 4. First-Time Quick Guide & Automatic Updates
-- **Quick Guide**: Launches automatically on your first run to walk you through each feature in 4 simple steps, and can be reopened anytime from **Settings → Quick Guide**.
+### 5. First-Time Quick Guide & Automatic Updates
+- **Quick Guide**: Launches automatically on your first run to walk you through each feature in 4 simple steps, and can be reopened anytime from **Settings → About → Quick Guide**.
 - **In-Home Updates**: Automatically checks for new releases at startup and every 30 minutes, prompting right inside the widget Home card for a 1-click update and restart.
 - **Multilingual UI**: Supports **English**, **Français**, and **العربية** (full RTL layout).
 
@@ -92,6 +102,8 @@ make sim-locked    # Simulate locked workstation (amber)
 make sim-done      # Simulate period target reached (green)
 make sim-unlinked  # Simulate local session with unlinked Intra & Attendo
 make sim-update    # Simulate forced in-home update screen
+make sim-idle      # Simulate pre-lock idle flash warning
+make clear-cookies # Clear saved tokens + built-in WebKit cookies & restart sync
 ```
 
 
