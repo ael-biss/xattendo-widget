@@ -579,6 +579,7 @@ class PopupWindow(Gtk.Window):
             self.card.set_size_request(440, -1)
             self.settings_panel.show_all()
             self.settings_panel._refresh_goals_ui()
+            self.settings_panel._refresh_idle_flash_ui(self.settings_panel.idle_flash_switch.get_active())
             self.settings_panel._refresh_sound_status_ui(self.settings_panel.sound_switch.get_active())
             self.stack.set_visible_child_name('settings')
         else:
@@ -1209,6 +1210,7 @@ class PopupWindow(Gtk.Window):
         if target_page == 'settings' and self.settings_panel is not None:
             self.main_header_wrap.hide()
             self.settings_panel._refresh_goals_ui()
+            self.settings_panel._refresh_idle_flash_ui(self.settings_panel.idle_flash_switch.get_active())
             self.settings_panel._refresh_sound_status_ui(self.settings_panel.sound_switch.get_active())
         else:
             self.main_header_wrap.show()

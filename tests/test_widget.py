@@ -2082,14 +2082,27 @@ class TestXattendoWidget(unittest.TestCase):
                 self.assertAlmostEqual(pill.settings_win.overlay_size_preview._pos_x, 0.0, places=2)
                 self.assertAlmostEqual(pill.settings_win.overlay_size_preview._pos_y, 0.0, places=2)
 
-                # Alerts master switches reveal/hide sub-controls
-                pill.settings_win.idle_flash_switch.set_active(True)
-                self.assertTrue(pill.settings_win.idle_flash_revealer.get_reveal_child())
-                pill.settings_win.idle_flash_switch.set_active(False)
-                self.assertFalse(pill.settings_win.idle_flash_revealer.get_reveal_child())
+                # Alerts master switches reveal/hide dependent cards & sub-controls while preserving settings
+                pill.settings_win.idle_overlay_switch.set_active(True)
                 pill.settings_win.sound_switch.set_active(True)
                 self.assertTrue(pill.settings_win.sound_controls_revealer.get_reveal_child())
                 self.assertFalse(pill.settings_win.sound_hint_lbl.get_visible())
+
+                pill.settings_win.idle_flash_switch.set_active(True)
+                self.assertTrue(pill.settings_win.idle_flash_revealer.get_reveal_child())
+                self.assertTrue(pill.settings_win.alerts_dependents_revealer.get_reveal_child())
+                self.assertFalse(pill.settings_win.idle_flash_off_hint_lbl.get_visible())
+
+                pill.settings_win.idle_flash_switch.set_active(False)
+                self.assertFalse(pill.settings_win.idle_flash_revealer.get_reveal_child())
+                self.assertFalse(pill.settings_win.alerts_dependents_revealer.get_reveal_child())
+                self.assertTrue(pill.settings_win.idle_flash_off_hint_lbl.get_visible())
+
+                pill.settings_win.idle_flash_switch.set_active(True)
+                self.assertTrue(pill.settings_win.alerts_dependents_revealer.get_reveal_child())
+                self.assertTrue(pill.settings_win.idle_overlay_switch.get_active())
+                self.assertTrue(pill.settings_win.sound_switch.get_active())
+
                 pill.settings_win.sound_switch.set_active(False)
                 self.assertFalse(pill.settings_win.sound_controls_revealer.get_reveal_child())
                 self.assertTrue(pill.settings_win.sound_hint_lbl.get_visible())

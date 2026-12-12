@@ -909,6 +909,13 @@ class SettingsPanel(Gtk.Box):
         flash_row.pack_end(self.idle_flash_switch, False, False, 0)
         flash_card.pack_start(flash_row, False, False, 0)
 
+        self.idle_flash_off_hint_lbl = Gtk.Label(xalign=0)
+        self.idle_flash_off_hint_lbl.set_line_wrap(True)
+        self.idle_flash_off_hint_lbl.set_max_width_chars(46)
+        self.idle_flash_off_hint_lbl.set_no_show_all(True)
+        self.idle_flash_off_hint_lbl.get_style_context().add_class('xattendo-hint')
+        flash_card.pack_start(self.idle_flash_off_hint_lbl, False, False, 0)
+
         # Master toggle revealer for Pre-Lock Idle Flash
         idle_time_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         self.idle_after_lbl = Gtk.Label(xalign=0)
@@ -1146,7 +1153,10 @@ class SettingsPanel(Gtk.Box):
         self.overlay_controls_revealer.add(self.idle_overlay_style_box)
 
         self.overlay_card.pack_start(self.overlay_controls_revealer, False, False, 0)
-        page.pack_start(self.overlay_card, False, False, 0)
+
+        # Dependent cards container (revealed only when Flash before auto-lock is ON)
+        dependents_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        dependents_box.pack_start(self.overlay_card, False, False, 0)
 
         # SOUND card (pre-lock alert sound, disabled by default)
         self.sound_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
@@ -1220,7 +1230,14 @@ class SettingsPanel(Gtk.Box):
         self.sound_controls_revealer.add(self.sound_controls_box)
 
         self.sound_card.pack_start(self.sound_controls_revealer, False, False, 0)
-        page.pack_start(self.sound_card, False, False, 0)
+        dependents_box.pack_start(self.sound_card, False, False, 0)
+
+        self.alerts_dependents_revealer = Gtk.Revealer()
+        self.alerts_dependents_revealer.set_transition_type(Gtk.RevealerTransitionType.SLIDE_DOWN)
+        self.alerts_dependents_revealer.set_transition_duration(160)
+        self.alerts_dependents_revealer.set_reveal_child(False)
+        self.alerts_dependents_revealer.add(dependents_box)
+        page.pack_start(self.alerts_dependents_revealer, False, False, 0)
         return page
 
     # ------------------------------------------------------------------
@@ -1766,11 +1783,18 @@ class SettingsPanel(Gtk.Box):
             self._syncing_idle_time = False
             self._refresh_trigger_summary()
 
-    def _on_idle_flash_toggled(self, sw: Gtk.Switch, _pspec) -> None:
-        active = sw.get_active()
+    def _refresh_idle_flash_ui(self, active: bool) -> None:
         self.idle_flash_revealer.set_reveal_child(active)
+        self.alerts_dependents_revealer.set_reveal_child(active)
         self.overlay_card.set_sensitive(active)
         self.sound_card.set_sensitive(active)
+        if active:
+            self.idle_flash_off_hint_lbl.hide()
+        else:
+            self.idle_flash_off_hint_lbl.show()
+
+    def _on_idle_flash_toggled(self, sw: Gtk.Switch, _pspec) -> None:
+        self._refresh_idle_flash_ui(sw.get_active())
 
     def _on_sound_toggled(self, sw: Gtk.Switch, _pspec) -> None:
         active = sw.get_active()
@@ -2109,11 +2133,13 @@ class SettingsPanel(Gtk.Box):
         # Alerts
         self.prelock_sec_lbl.set_text(tr(norm, 'pre_lock_sec'))
         self.idle_flash_lbl.set_text(tr(norm, 'flash_before_lock_label'))
+        self.idle_flash_off_hint_lbl.set_text(tr(norm, 'idle_flash_off_hint'))
         self.idle_trigger_title_lbl.set_text(tr(norm, 'idle_flash_after'))
         self.idle_after_lbl.set_text(tr(norm, 'idle_flash_after'))
         self.idle_min_unit_lbl.set_text(tr(norm, 'min_unit_short'))
         self.idle_sec_unit_lbl.set_text(tr(norm, 'sec_short'))
         self._refresh_trigger_summary()
+        self._refresh_idle_flash_ui(self.idle_flash_switch.get_active())
 
         self.overlay_sec_lbl.set_text(tr(norm, 'screen_overlay_sec'))
         self.idle_overlay_lbl.set_text(tr(norm, 'idle_overlay_short'))
@@ -2253,9 +2279,7 @@ class SettingsPanel(Gtk.Box):
         self.idle_overlay_size_scale.set_value(cfg.idle_overlay_size_pct)
         self._refresh_overlay_pos_buttons()
 
-        self.idle_flash_revealer.set_reveal_child(cfg.idle_flash_enabled)
-        self.overlay_card.set_sensitive(cfg.idle_flash_enabled)
-        self.sound_card.set_sensitive(cfg.idle_flash_enabled)
+        self._refresh_idle_flash_ui(cfg.idle_flash_enabled)
         self.overlay_controls_revealer.set_reveal_child(cfg.idle_overlay_enabled)
 
         self._draft_sound_preset = cfg.sound_preset if cfg.sound_preset in VALID_SOUND_PRESETS else DEFAULT_SOUND_PRESET
@@ -2413,6 +2437,7 @@ class SettingsPanel(Gtk.Box):
             self._local_snapshot = local
         self._sync_from_config()
         self._refresh_goals_ui()
+        self._refresh_idle_flash_ui(self.idle_flash_switch.get_active())
         self._refresh_sound_status_ui(self.sound_switch.get_active())
 
     def get_visible(self) -> bool:
