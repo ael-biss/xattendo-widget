@@ -16,11 +16,18 @@ LIVE_ESTIMATE_LEDGER_FILE = os.path.expanduser('~/.local/share/live_estimate/ses
 SHARED_HISTORY_DB = os.path.expanduser('~/.local/state/logged-time/history/locks.sqlite3')
 LEGACY_ARCHIVE_DB = os.path.expanduser('~/.local/state/logged-time/locks.sqlite3')
 
-# GitHub Releases API endpoint for automatic update checks
+# GitHub Releases endpoint (non-rate-limited redirect) + optional SSE push topic
 UPDATE_MANIFEST_URL = os.environ.get(
     'XATTENDO_UPDATE_URL',
-    'https://api.github.com/repos/ael-biss/xattendo-widget/releases/latest',
+    'https://github.com/ael-biss/xattendo-widget/releases/latest',
 )
+UPDATE_SSE_URL = os.environ.get(
+    'XATTENDO_UPDATE_SSE_URL',
+    'https://ntfy.sh/xattendo-widget-updates-aelbiss/sse',
+)
+UPDATE_POLL_INTERVAL_SECONDS = 180
+UPDATE_SSE_CHECK_COOLDOWN_SECONDS = 15.0
+UPDATE_UNLOCK_CHECK_COOLDOWN_SECONDS = 60.0
 
 PACKAGE_DIR = os.path.dirname(os.path.abspath(__file__))
 REPO_DIR = os.path.dirname(PACKAGE_DIR)

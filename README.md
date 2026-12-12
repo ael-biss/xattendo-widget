@@ -83,7 +83,7 @@ make uninstall
 
 ### 5. First-Time Quick Guide & Automatic Updates
 - **Quick Guide**: Launches automatically on your first run to walk you through each feature in 4 simple steps, and can be reopened anytime from **Settings → About → Quick Guide**.
-- **In-Home Updates**: Automatically checks for new releases at startup and every 30 minutes, prompting right inside the widget Home card for a 1-click update and restart.
+- **In-Home Updates**: Receives instant SSE push notifications as soon as a new release is published (with automatic 3-minute non-rate-limited fallback checks), prompting right inside the widget Home card for a 1-click update and restart.
 - **Multilingual UI**: Supports **English**, **Français**, and **العربية** (full RTL layout).
 
 ---

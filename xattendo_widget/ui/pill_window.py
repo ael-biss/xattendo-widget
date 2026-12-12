@@ -20,6 +20,8 @@ from xattendo_widget.constants import (
     DEFAULT_SOUND_PRESET,
     IDLE_FLASH_INTERVAL_MS,
     IDLE_SOUND_REPEAT_SECONDS,
+    UPDATE_POLL_INTERVAL_SECONDS,
+    UPDATE_UNLOCK_CHECK_COOLDOWN_SECONDS,
 )
 from xattendo_widget.core.calculator import (
     build_simulated_local_and_linked,
@@ -112,6 +114,7 @@ class PillWindow(Gtk.Window):
         self.linked_state: Optional[LinkedAccountsState] = initial_linked
         self.triggered_events: Set[str] = set(initial_triggered_events) if initial_triggered_events else set()
         self._last_poll_mono: float = 0.0
+        self._last_update_check_mono: float = 0.0
         self._last_campus_day: datetime.date = campus_today()
         self._daily_done_at_str: Optional[str] = None
         self._was_daily_done: Optional[bool] = None
@@ -206,7 +209,7 @@ class PillWindow(Gtk.Window):
             config_service=self.config_service,
             update_service=self.update_service,
             on_reset_position=self.reset_position,
-            on_sync_accounts=self.sync_accounts,
+            on_sync_accounts=self._on_manual_refresh,
             on_open_url=self.system_service.open_url,
             on_top_bar_mode_changed=self._handle_top_bar_mode_changed,
             on_top_bar_preset=self.apply_top_bar_preset,
@@ -222,7 +225,7 @@ class PillWindow(Gtk.Window):
         self.settings_win = self.settings_panel
         self.history_win = HistoryWindow(
             config_service=self.config_service,
-            on_refresh=self.sync_accounts,
+            on_refresh=self._on_manual_refresh,
         )
         self.popup_win = PopupWindow(
             config_service=self.config_service,
@@ -231,7 +234,7 @@ class PillWindow(Gtk.Window):
             ),
             on_open_history=lambda: self.history_win.open_window(self._current_local_for_ui(), self.linked_state),
             on_open_url=self.system_service.open_url,
-            on_refresh=self.sync_accounts,
+            on_refresh=self._on_manual_refresh,
             on_reload=self.reload_app,
             on_quit=self.quit_app,
             on_open_web_login=self.web_login_win.open_login,
@@ -281,9 +284,14 @@ class PillWindow(Gtk.Window):
         self._tick_source_id = GLib.timeout_add_seconds(1, self._on_tick)
         self._schedule_account_sync()
 
-        if check_updates and self.update_service.is_configured and not self.simulate:
-            self.update_service.check_async(self._on_startup_update_check)
-            self._update_check_source_id = GLib.timeout_add_seconds(1800, self._on_periodic_update_check)
+        if self.update_service.is_configured and not self.simulate:
+            if check_updates:
+                self._trigger_update_check()
+            self._update_check_source_id = GLib.timeout_add_seconds(
+                UPDATE_POLL_INTERVAL_SECONDS,
+                self._on_periodic_update_check,
+            )
+            self.update_service.start_push_listener(self._on_startup_update_check)
         elif self.simulate == 'update':
             sim_info = UpdateInfo(
                 version='9.9.9',
@@ -319,6 +327,7 @@ class PillWindow(Gtk.Window):
         if self._x11_monitor is not None:
             self._x11_monitor.stop()
             self._x11_monitor = None
+        self.update_service.stop_push_listener()
         self._idle_monitor.stop()
         if not self.simulate:
             try:
@@ -354,12 +363,6 @@ class PillWindow(Gtk.Window):
         if self._sync_source_id is not None:
             GLib.source_remove(self._sync_source_id)
             self._sync_source_id = None
-        if self._onboarding_timer_id is not None:
-            GLib.source_remove(self._onboarding_timer_id)
-            self._onboarding_timer_id = None
-        if self._update_check_source_id is not None:
-            GLib.source_remove(self._update_check_source_id)
-            self._update_check_source_id = None
         if not self.simulate:
             interval = max(30, self.config_service.config.refresh_interval_seconds)
             self._sync_source_id = GLib.timeout_add_seconds(interval, self._on_sync_timer)
@@ -441,6 +444,7 @@ class PillWindow(Gtk.Window):
         if self._x11_monitor is not None:
             self._x11_monitor.stop()
             self._x11_monitor = None
+        self.update_service.stop_push_listener()
         os.execv(sys.executable, [sys.executable] + sys.argv)
 
     def quit_app(self) -> None:
@@ -448,15 +452,37 @@ class PillWindow(Gtk.Window):
             ensure_desktop_entry()
         Gtk.main_quit()
 
+    def _trigger_update_check(self) -> None:
+        if self.simulate or not self.update_service.is_configured:
+            return
+        self._last_update_check_mono = time.monotonic()
+        self.update_service.check_async(self._on_startup_update_check)
+
+    def _maybe_check_updates(self, min_interval: float) -> None:
+        if self.simulate or not self.update_service.is_configured:
+            return
+        now_mono = time.monotonic()
+        if self._last_update_check_mono > 0.0 and (now_mono - self._last_update_check_mono) < min_interval:
+            return
+        self._trigger_update_check()
+
+    def _on_manual_refresh(self) -> None:
+        self.sync_accounts(force=True)
+        self._maybe_check_updates(15.0)
+
+    def _on_workstation_unlocked(self) -> bool:
+        self._maybe_check_updates(UPDATE_UNLOCK_CHECK_COOLDOWN_SECONDS)
+        return False
+
     def _on_periodic_update_check(self) -> bool:
-        if not self.simulate and self.update_service.is_configured:
-            self.update_service.check_async(self._on_startup_update_check)
+        self._trigger_update_check()
         return True
 
     def restart_after_update(self) -> bool:
         if self._x11_monitor is not None:
             self._x11_monitor.stop()
             self._x11_monitor = None
+        self.update_service.stop_push_listener()
         self.update_service.restart_installed()
         return False
 
@@ -721,8 +747,10 @@ class PillWindow(Gtk.Window):
             return
         self._finish_raw_drag(button)
 
-    def _on_screensaver_changed(self, _active: bool) -> None:
+    def _on_screensaver_changed(self, active: bool) -> None:
         GLib.idle_add(self._update_env_visibility)
+        if not active:
+            GLib.idle_add(self._on_workstation_unlocked)
 
     def _update_env_visibility(self) -> bool:
         if not self._top_bar_mode or not self._x11_monitor:

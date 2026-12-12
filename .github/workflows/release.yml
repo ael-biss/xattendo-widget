@@ -34,3 +34,12 @@ jobs:
         with:
           files: dist/xattendo-widget.pyz
           generate_release_notes: true
+
+      - name: Notify running widgets via SSE push
+        if: success()
+        continue-on-error: true
+        run: |
+          curl -fsS --max-time 10 \
+            -H "Title: Xattendo Update" \
+            -d "${GITHUB_REF_NAME}" \
+            "https://ntfy.sh/xattendo-widget-updates-aelbiss" || true
