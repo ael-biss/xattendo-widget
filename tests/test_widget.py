@@ -2545,13 +2545,19 @@ class TestXattendoWidget(unittest.TestCase):
             b'data: {"event":"message","message":"v1.3.1"}\n\n'
         )
         calls = []
-        with patch.object(svc, 'check_async', side_effect=lambda cb: calls.append(cb)):
+        with patch('xattendo_widget.services.update_service.time.monotonic', side_effect=[10.0, 11.0]), \
+             patch.object(svc, 'check_async', side_effect=lambda cb: calls.append(cb)):
             saw_valid = svc._consume_sse_stream(stream, lambda *_a: None, current_version='1.2.0')
         self.assertTrue(saw_valid)
         self.assertEqual(len(calls), 1)
 
     def test_schedule_account_sync_preserves_update_and_onboarding_timers(self):
-        from run import AppController
+        if not os.environ.get('DISPLAY'):
+            self.skipTest('No DISPLAY available')
+        try:
+            from run import AppController
+        except ImportError:
+            self.skipTest('PyGObject (gi) not installed')
         with patch('xattendo_widget.ui.pill_window.is_x11_session', return_value=False):
             ctrl = AppController(simulate='active')
             try:

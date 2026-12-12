@@ -165,7 +165,7 @@ class UpdateService:
         self._sse_thread: Optional[threading.Thread] = None
         self._sse_lock = threading.Lock()
         self._sse_active_resp = None
-        self._last_sse_check_mono: float = 0.0
+        self._last_sse_check_mono: Optional[float] = None
 
     @property
     def is_configured(self) -> bool:
@@ -304,7 +304,7 @@ class UpdateService:
                     data_str = '\n'.join(data_lines)
                     if should_trigger_update_from_sse(event_type, data_str, current_version=current_version):
                         now_mono = time.monotonic()
-                        if (now_mono - self._last_sse_check_mono) >= self._sse_cooldown:
+                        if self._last_sse_check_mono is None or (now_mono - self._last_sse_check_mono) >= self._sse_cooldown:
                             self._last_sse_check_mono = now_mono
                             self.check_async(on_result)
                     event_type = 'message'

@@ -114,7 +114,7 @@ class PillWindow(Gtk.Window):
         self.linked_state: Optional[LinkedAccountsState] = initial_linked
         self.triggered_events: Set[str] = set(initial_triggered_events) if initial_triggered_events else set()
         self._last_poll_mono: float = 0.0
-        self._last_update_check_mono: float = 0.0
+        self._last_update_check_mono: Optional[float] = None
         self._last_campus_day: datetime.date = campus_today()
         self._daily_done_at_str: Optional[str] = None
         self._was_daily_done: Optional[bool] = None
@@ -462,7 +462,7 @@ class PillWindow(Gtk.Window):
         if self.simulate or not self.update_service.is_configured:
             return
         now_mono = time.monotonic()
-        if self._last_update_check_mono > 0.0 and (now_mono - self._last_update_check_mono) < min_interval:
+        if self._last_update_check_mono is not None and (now_mono - self._last_update_check_mono) < min_interval:
             return
         self._trigger_update_check()
 
