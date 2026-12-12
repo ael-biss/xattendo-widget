@@ -55,7 +55,7 @@ from xattendo_widget.ui.idle_overlay import IdleFlashOverlay
 from xattendo_widget.ui.onboarding_window import OnboardingWindow
 from xattendo_widget.ui.popup_window import PopupWindow
 from xattendo_widget.ui.ring_widget import ProgressRing
-from xattendo_widget.ui.settings_window import SettingsWindow
+from xattendo_widget.ui.settings_window import SettingsPanel
 from xattendo_widget.ui.styles import apply_rtl_layout, enable_rgba
 from xattendo_widget.ui.web_login_window import WebLoginWindow
 
@@ -202,7 +202,7 @@ class PillWindow(Gtk.Window):
             config_service=self.config_service,
             on_open_web_login=self.web_login_win.open_login,
         )
-        self.settings_win = SettingsWindow(
+        self.settings_panel = SettingsPanel(
             config_service=self.config_service,
             update_service=self.update_service,
             on_reset_position=self.reset_position,
@@ -219,13 +219,16 @@ class PillWindow(Gtk.Window):
             on_preview_idle_overlay=self._preview_idle_overlay,
             on_test_sound=lambda vol, preset=DEFAULT_SOUND_PRESET: self.sound_service.play_preview(vol, kind=preset),
         )
+        self.settings_win = self.settings_panel
         self.history_win = HistoryWindow(
             config_service=self.config_service,
             on_refresh=self.sync_accounts,
         )
         self.popup_win = PopupWindow(
             config_service=self.config_service,
-            on_open_settings=lambda: self.settings_win.open_window(self.linked_state, self._current_local_for_ui()),
+            on_open_settings=lambda: self.popup_win.open_near(
+                self, self._current_local_for_ui(), self.linked_state, page='settings'
+            ),
             on_open_history=lambda: self.history_win.open_window(self._current_local_for_ui(), self.linked_state),
             on_open_url=self.system_service.open_url,
             on_refresh=self.sync_accounts,
@@ -234,6 +237,7 @@ class PillWindow(Gtk.Window):
             on_open_web_login=self.web_login_win.open_login,
             update_service=self.update_service,
             on_restart_after_update=self.restart_after_update,
+            settings_panel=self.settings_panel,
         )
 
         self.connect('size-allocate', self._on_size_allocate)
@@ -330,7 +334,6 @@ class PillWindow(Gtk.Window):
         self.web_login_win.destroy()
         self.popup_win.destroy()
         self.history_win.destroy()
-        self.settings_win.destroy()
         self.destroy()
 
     def _on_web_credentials_captured(self, _attendo_token: str, _intra_cookie: str) -> None:
@@ -486,7 +489,6 @@ class PillWindow(Gtk.Window):
                     self.config_service.config.notifications_enabled,
                 )
                 if not self.simulate and not self.popup_win.get_visible():
-                    self.settings_win.hide()
                     self.history_win.hide()
                     self.onboarding_win.hide()
                     self.popup_win.toggle_near(self, self._current_local_for_ui(), self.linked_state)
@@ -610,6 +612,8 @@ class PillWindow(Gtk.Window):
         else:
             self.config_service.config.top_bar_x = target_x
         self.config_service.save(notify=False)
+        if self.popup_win.get_visible():
+            GLib.idle_add(self.popup_win._reposition_near_anchor)
 
     def reset_position(self) -> None:
         if self._top_bar_mode:
@@ -623,6 +627,8 @@ class PillWindow(Gtk.Window):
         self.config_service.config.widget_x = x
         self.config_service.config.widget_y = y
         self.config_service.save(notify=False)
+        if self.popup_win.get_visible():
+            GLib.idle_add(self.popup_win._reposition_near_anchor)
 
     # --- Top Bar Mode XInput2 Raw Pointer Handlers ---
 
@@ -651,13 +657,11 @@ class PillWindow(Gtk.Window):
 
     def _on_raw_button_press(self, button: int, rx_px: int, ry_px: int) -> None:
         lx, ly = self._x11_to_logical(rx_px, ry_px)
-        if self.settings_win.get_visible() and not self.settings_win.is_modal_open:
-            if (time.monotonic() - self.settings_win._opened_at) >= 0.20 and not self.settings_win.contains_screen_point(lx, ly):
-                self.settings_win.close_window()
-                return
         if self.popup_win.get_visible():
             if (
-                (time.monotonic() - self.popup_win._opened_at) >= 0.20
+                self.popup_win.allows_outside_dismiss
+                and not self.settings_panel.is_modal_open
+                and (time.monotonic() - self.popup_win._opened_at) >= 0.20
                 and not self.popup_win.contains_screen_point(lx, ly)
                 and not self._hit_test_top_bar(lx, ly)
             ):
@@ -679,9 +683,8 @@ class PillWindow(Gtk.Window):
                 if not self.popup_win.get_visible():
                     self.popup_win.toggle_near(self, self._current_local_for_ui(), self.linked_state)
                 return
-            self.popup_win.hide()
             self.history_win.hide()
-            self.settings_win.open_window(self.linked_state, self._current_local_for_ui())
+            self.popup_win.open_near(self, self._current_local_for_ui(), self.linked_state, page='settings')
 
     def _finish_raw_drag(self, button: int) -> None:
         was_moved = self._raw_drag_moved
@@ -746,9 +749,6 @@ class PillWindow(Gtk.Window):
 
     def _on_button_press(self, _widget, event) -> bool:
         self._on_user_activity()
-        if self.settings_win.get_visible() and not self.settings_win.is_modal_open:
-            self.settings_win.close_window()
-            return True
         if event.button == 1:
             self._dragging = True
             self._drag_moved = False
@@ -761,9 +761,8 @@ class PillWindow(Gtk.Window):
                 if not self.popup_win.get_visible():
                     self.popup_win.toggle_near(self, self._current_local_for_ui(), self.linked_state)
                 return True
-            self.popup_win.hide()
             self.history_win.hide()
-            self.settings_win.open_window(self.linked_state, self._current_local_for_ui())
+            self.popup_win.open_near(self, self._current_local_for_ui(), self.linked_state, page='settings')
             return True
         return False
 

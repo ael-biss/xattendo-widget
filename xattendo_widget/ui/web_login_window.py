@@ -77,7 +77,6 @@ class WebLoginWindow(Gtk.Window):
         self._got_intra: bool = False
         self._navigated_to_intra: bool = False
         self._navigated_to_attendo: bool = False
-        self._auto_close_id: Optional[int] = None
         self._cookie_manager = None
         self._web_view = None
 
@@ -87,7 +86,6 @@ class WebLoginWindow(Gtk.Window):
         self.get_style_context().add_class('xattendo-window')
 
         self.connect('delete-event', self._on_delete)
-        self.connect('key-press-event', self._on_key_press)
 
         root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         self.add(root)
@@ -199,7 +197,6 @@ class WebLoginWindow(Gtk.Window):
             self.on_open_external(INTRA_PROFILE_URL if start_target == 'intra' else ATTENDO_LOGIN_URL)
             return
 
-        self._cancel_auto_close()
         self._start_target = start_target
         self._got_attendo = False
         self._got_intra = False
@@ -214,27 +211,15 @@ class WebLoginWindow(Gtk.Window):
             self.on_visibility_changed(True)
         self.present_with_time(Gtk.get_current_event_time() or Gdk.CURRENT_TIME)
 
-    def _cancel_auto_close(self) -> None:
-        if self._auto_close_id is not None:
-            GLib.source_remove(self._auto_close_id)
-            self._auto_close_id = None
-
     def close_window(self) -> bool:
-        self._cancel_auto_close()
         self.hide()
         if self.on_visibility_changed:
             self.on_visibility_changed(False)
         return False
 
     def _on_delete(self, _widget, _event) -> bool:
-        self.close_window()
+        self._on_done_clicked()
         return True
-
-    def _on_key_press(self, _widget, event) -> bool:
-        if event.keyval == Gdk.KEY_Escape:
-            self.close_window()
-            return True
-        return False
 
     def _on_done_clicked(self) -> None:
         if self._web_view is not None:
@@ -298,7 +283,6 @@ class WebLoginWindow(Gtk.Window):
             self._load_uri(INTRA_PROFILE_URL)
 
         self._update_status_pills()
-        self._maybe_schedule_auto_close()
 
     def _on_intra_cookies_translate(self, cm, res, uri: str) -> None:
         pairs: List[Tuple[str, str]] = []
@@ -351,15 +335,9 @@ class WebLoginWindow(Gtk.Window):
             self._load_uri(ATTENDO_LOGIN_URL)
 
         self._update_status_pills()
-        self._maybe_schedule_auto_close()
-
-    def _maybe_schedule_auto_close(self) -> None:
-        if self._got_attendo and self._got_intra and self._auto_close_id is None:
-            self._auto_close_id = GLib.timeout_add(900, self.close_window)
 
     def clear_cookies(self, on_done: Optional[Callable[[], None]] = None) -> None:
         """Clear all WebKit2 cookies and website data, then invoke on_done."""
-        self._cancel_auto_close()
         self._got_attendo = False
         self._got_intra = False
         self._navigated_to_intra = False

@@ -417,18 +417,119 @@ class DayTimeline(Gtk.DrawingArea):
         return False
 
 
-class CountedDaysBar(Gtk.DrawingArea):
-    """7-segment horizontal progress indicator with numbered days, off-day markers, and active highlight."""
+class HoverProgressBar(Gtk.DrawingArea):
+    """Slim rounded progress bar that reveals a glowing circular tip knob on hover."""
 
     def __init__(self) -> None:
+        super().__init__()
+        self._fraction: float = 0.0
+        self._complete: bool = False
+        self._off_day: bool = False
+        self._hovered: bool = False
+        self._peek_alpha: float = 0.0
+        self.set_size_request(-1, 14)
+        self.connect('draw', self._on_draw)
+
+    def set_fraction(self, fraction: float) -> None:
+        clamped = max(0.0, min(1.0, float(fraction)))
+        if abs(clamped - self._fraction) >= 0.002:
+            self._fraction = clamped
+            self.queue_draw()
+
+    def set_state(self, fraction: float, complete: bool = False, off_day: bool = False) -> None:
+        clamped = max(0.0, min(1.0, float(fraction)))
+        comp = bool(complete)
+        off = bool(off_day)
+        if abs(clamped - self._fraction) >= 0.002 or comp != self._complete or off != self._off_day:
+            self._fraction = clamped
+            self._complete = comp
+            self._off_day = off
+            self.queue_draw()
+
+    def set_hovered(self, hovered: bool) -> None:
+        val = bool(hovered)
+        if val != self._hovered:
+            self._hovered = val
+            self.queue_draw()
+
+    def set_peek_alpha(self, alpha: float) -> None:
+        clamped = max(0.0, min(1.0, float(alpha)))
+        if abs(clamped - self._peek_alpha) >= 0.005:
+            self._peek_alpha = clamped
+            self.queue_draw()
+
+    def _on_draw(self, _widget, ctx: cairo.Context) -> bool:
+        w = float(self.get_allocated_width())
+        h = float(self.get_allocated_height())
+        if w <= 8 or h <= 4:
+            return False
+
+        ctx.set_antialias(cairo.ANTIALIAS_BEST)
+        bar_h = 6.0
+        y = (h - bar_h) / 2.0
+        r = bar_h / 2.0
+
+        # Trough (#223049)
+        ctx.set_source_rgb(0.133, 0.188, 0.286)
+        _rounded_rect(ctx, 0.0, y, w, bar_h, r)
+        ctx.fill()
+
+        if self._off_day:
+            ar, ag, ab = (0.984, 0.847, 0.463)  # #FBD876
+            cr, cg, cb = (0.996, 0.953, 0.780)  # #FEF3C7
+        elif self._complete:
+            ar, ag, ab = (0.239, 0.573, 0.408)  # #3D9268
+            cr, cg, cb = (0.925, 0.992, 0.961)  # #ECFDF5
+        else:
+            ar, ag, ab = (0.310, 0.702, 1.000)  # #4FB3FF
+            cr, cg, cb = (0.878, 0.949, 0.996)  # #E0F2FE
+
+        frac = max(0.0, min(1.0, self._fraction))
+        if frac > 0.0:
+            fill_w = max(bar_h, min(w, w * frac))
+            ctx.set_source_rgb(ar, ag, ab)
+            _rounded_rect(ctx, 0.0, y, fill_w, bar_h, r)
+            ctx.fill()
+
+        knob_alpha = 1.0 if self._hovered else self._peek_alpha
+        if knob_alpha > 0.01:
+            kx = max(6.0, min(w - 6.0, w * frac))
+            ky = h / 2.0
+            ctx.set_source_rgba(ar, ag, ab, 0.22 * knob_alpha)
+            ctx.arc(kx, ky, 5.5 + 1.5 * knob_alpha, 0.0, 2.0 * math.pi)
+            ctx.fill()
+
+            ctx.set_source_rgba(ar, ag, ab, knob_alpha)
+            ctx.arc(kx, ky, 4.2 + 1.0 * knob_alpha, 0.0, 2.0 * math.pi)
+            ctx.fill()
+
+            ctx.set_source_rgba(cr, cg, cb, knob_alpha)
+            ctx.arc(kx, ky, 2.2 + 0.8 * knob_alpha, 0.0, 2.0 * math.pi)
+            ctx.fill()
+
+        return False
+
+
+class CountedDaysBar(Gtk.DrawingArea):
+    """7-segment horizontal progress indicator with numbered/initialed days, off-day markers, and active highlight."""
+
+    def __init__(self, show_labels: bool = True) -> None:
         super().__init__()
         self._counted = 0
         self._total = 7
         self._current_day: Optional[int] = None
         self._today_done = False
         self._skipped_indices: Set[int] = set()
-        self.set_size_request(-1, 22)
+        self._show_labels: bool = bool(show_labels)
+        self._day_labels: Optional[List[str]] = None
+        self.set_size_request(-1, 24)
         self.connect('draw', self._on_draw)
+
+    def set_show_labels(self, show: bool) -> None:
+        val = bool(show)
+        if val != self._show_labels:
+            self._show_labels = val
+            self.queue_draw()
 
     def set_days(
         self,
@@ -437,6 +538,7 @@ class CountedDaysBar(Gtk.DrawingArea):
         current_day: Optional[int] = None,
         today_done: bool = False,
         skipped_indices: Optional[Iterable[int]] = None,
+        day_labels: Optional[Iterable[str]] = None,
     ) -> None:
         self._counted = max(0, int(counted))
         self._total = max(1, int(total))
@@ -449,6 +551,7 @@ class CountedDaysBar(Gtk.DrawingArea):
         self._skipped_indices = {
             int(i) for i in (skipped_indices or ()) if 0 <= int(i) < self._total
         }
+        self._day_labels = list(day_labels) if day_labels is not None else None
         self.queue_draw()
 
     def _on_draw(self, _widget, ctx: cairo.Context) -> bool:
@@ -457,9 +560,9 @@ class CountedDaysBar(Gtk.DrawingArea):
         if w <= 10 or h <= 4:
             return False
 
-        gap = 4.0
-        seg_h = 5.0
-        y = 2.0
+        gap = 5.0
+        seg_h = 5.5
+        y = 3.0
         seg_w = max(4.0, (w - gap * (self._total - 1)) / self._total)
         cur_idx = (self._current_day - 1) if self._current_day is not None else -1
 
@@ -508,20 +611,29 @@ class CountedDaysBar(Gtk.DrawingArea):
                 _rounded_rect(ctx, x, y, seg_w, seg_h, 2.5)
                 ctx.fill()
 
-            num_str = str(i + 1)
-            ext = ctx.text_extents(num_str)
-            tx = x + (seg_w - ext.width) / 2.0 - ext.x_bearing
-            ty = y + seg_h + 10.5
-            if is_cur:
-                ctx.set_source_rgb(0.984, 0.847, 0.463) if (is_skipped and not self._today_done) else ctx.set_source_rgb(0.910, 0.933, 0.973)
-            elif is_skipped:
-                ctx.set_source_rgba(0.984, 0.847, 0.463, 0.75)  # #FBD876
-            elif is_counted:
-                ctx.set_source_rgb(0.604, 0.663, 0.753)  # #9AA9C0
-            else:
-                ctx.set_source_rgb(0.420, 0.490, 0.600)
-            ctx.move_to(tx, ty)
-            ctx.show_text(num_str)
+            if self._show_labels:
+                if self._day_labels and len(self._day_labels) >= self._total:
+                    lbl_str = self._day_labels[i]
+                else:
+                    lbl_str = str(i + 1)
+                ext = ctx.text_extents(lbl_str)
+                tx = x + (seg_w - ext.width) / 2.0 - ext.x_bearing
+                ty = y + seg_h + 11.5
+                if is_cur:
+                    if is_skipped and not self._today_done:
+                        ctx.set_source_rgb(0.984, 0.847, 0.463)  # #FBD876
+                    elif self._today_done or is_counted:
+                        ctx.set_source_rgb(0.675, 0.941, 0.788)  # #ACF0C9
+                    else:
+                        ctx.set_source_rgb(0.310, 0.702, 1.000)  # #4FB3FF
+                elif is_skipped:
+                    ctx.set_source_rgba(0.984, 0.847, 0.463, 0.75)  # #FBD876
+                elif is_counted:
+                    ctx.set_source_rgb(0.604, 0.663, 0.753)  # #9AA9C0
+                else:
+                    ctx.set_source_rgb(0.420, 0.490, 0.600)
+                ctx.move_to(tx, ty)
+                ctx.show_text(lbl_str)
 
         return False
 

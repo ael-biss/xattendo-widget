@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass, field
 import datetime
+import math
 import re
 from typing import Dict, List, Optional, Tuple
 
@@ -54,6 +55,11 @@ def parse_hex_color(hex_color: str) -> Tuple[float, float, float]:
     g = int(clean[3:5], 16) / 255.0
     b = int(clean[5:7], 16) / 255.0
     return (r, g, b)
+
+
+def _max_weekly_off_days_for_target(target_hours: float) -> int:
+    req = min(7, max(1, math.ceil(max(1.0, float(target_hours or DEFAULT_PERIOD_TARGET_HOURS)) / 24.0)))
+    return max(0, 7 - req)
 
 
 @dataclass
@@ -133,7 +139,7 @@ class UserConfig:
                 for k, v in sorted(self.manual_daily_targets.items())
                 if isinstance(k, int) and not isinstance(k, bool) and 0 <= k <= 6 and isinstance(v, int) and not isinstance(v, bool)
             },
-            'offWeekdays': sorted({int(d) for d in self.off_weekdays if isinstance(d, int) and not isinstance(d, bool) and 0 <= d <= 6}),
+            'offWeekdays': sorted({int(d) for d in self.off_weekdays if isinstance(d, int) and not isinstance(d, bool) and 0 <= d <= 6})[:_max_weekly_off_days_for_target(self.period_target_hours)],
             'skippedDates': sorted({str(d)[:10] for d in self.skipped_dates if isinstance(d, str) and len(d.strip()) >= 10}),
             'skipOffDaysInPeriod': self.skip_off_days_in_period,
             'silenceIdleOnOffDays': self.silence_idle_on_off_days,
@@ -258,7 +264,7 @@ class UserConfig:
             off_weekdays = sorted({
                 item for item in raw_off_wd
                 if isinstance(item, int) and not isinstance(item, bool) and 0 <= item <= 6
-            })
+            })[:_max_weekly_off_days_for_target(target_h)]
 
         raw_skipped = data.get('skippedDates', [])
         skipped_dates: List[str] = []
@@ -378,6 +384,21 @@ class DailyTargetProgress:
     done: bool
     is_manual_target: bool = False
     is_off_day: bool = False
+
+
+@dataclass(frozen=True)
+class AutoDailyPlan:
+    remaining_period_hours: float
+    target_hours: float
+    working_dates: Tuple[datetime.date, ...]
+    working_days: int
+    today_is_off: bool
+    pinned_weekdays: Tuple[int, ...]
+    pinned_remaining_hours: float
+    unpinned_remaining_days: int
+    auto_remaining_hours: float
+    auto_per_day_hours: float
+    exceeds_24h: bool
 
 
 @dataclass(frozen=True)

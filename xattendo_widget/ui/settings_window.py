@@ -1,4 +1,4 @@
-"""4-tab Widget Settings window (General | Goals | Alerts | About)."""
+"""4-tab Widget Settings window (General | Goals | Alerts | About) with progressive disclosure."""
 
 import datetime
 import time
@@ -46,11 +46,14 @@ from xattendo_widget.constants import (
 )
 from xattendo_widget.core.calculator import (
     campus_today,
-    compute_period_remaining_summary,
+    can_add_off_day,
+    compute_auto_daily_plan,
     format_compact_hours,
+    max_weekly_off_days,
 )
 from xattendo_widget.i18n import is_rtl, normalize_lang, tr
 from xattendo_widget.models import (
+    AutoDailyPlan,
     LinkedAccountsState,
     LocalTrackerSnapshot,
     VALID_BROWSERS,
@@ -111,8 +114,11 @@ class DurationStepper(Gtk.Box):
     def get_minutes(self) -> int:
         return self._minutes
 
-    def set_minutes(self, minutes: int, notify: bool = False) -> None:
-        clamped = max(MIN_MANUAL_DAILY_TARGET_MINUTES, min(MAX_MANUAL_DAILY_TARGET_MINUTES, int(minutes)))
+    def set_minutes(self, minutes: int, notify: bool = False, allow_zero: bool = False) -> None:
+        if allow_zero and int(minutes) <= 0:
+            clamped = 0
+        else:
+            clamped = max(MIN_MANUAL_DAILY_TARGET_MINUTES, min(MAX_MANUAL_DAILY_TARGET_MINUTES, int(minutes)))
         if clamped != self._minutes or self.val_lbl.get_text() != _format_hm_colon(clamped):
             self._minutes = clamped
             self.val_lbl.set_text(_format_hm_colon(clamped))
@@ -123,7 +129,7 @@ class DurationStepper(Gtk.Box):
         self.set_minutes(self._minutes + delta, notify=True)
 
 
-class SettingsWindow(Gtk.Window):
+class SettingsPanel(Gtk.Box):
     def __init__(
         self,
         config_service: ConfigService,
@@ -141,8 +147,11 @@ class SettingsWindow(Gtk.Window):
         on_clear_cookies_and_sync: Optional[Callable[[], None]] = None,
         on_preview_idle_overlay: Optional[Callable[[str, float, int, float, float], None]] = None,
         on_test_sound: Optional[Callable[[int, str], None]] = None,
+        on_close_panel: Optional[Callable[[], None]] = None,
+        on_hide_host: Optional[Callable[[], None]] = None,
+        get_parent_window: Optional[Callable[[], Optional[Gtk.Window]]] = None,
     ) -> None:
-        super().__init__(type=Gtk.WindowType.TOPLEVEL)
+        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         self.config_service = config_service
         self.update_service = update_service
         self.on_reset_position = on_reset_position
@@ -158,6 +167,14 @@ class SettingsWindow(Gtk.Window):
         self.on_clear_cookies_and_sync = on_clear_cookies_and_sync
         self.on_preview_idle_overlay = on_preview_idle_overlay
         self.on_test_sound = on_test_sound
+        self.on_close_panel = on_close_panel
+        self.on_hide_host = on_hide_host
+        self._get_parent_window_cb = get_parent_window
+
+        self._host_open_cb: Optional[Callable[[Optional[LinkedAccountsState], Optional[LocalTrackerSnapshot]], None]] = None
+        self._host_close_cb: Optional[Callable[[], None]] = None
+        self._host_visible_cb: Optional[Callable[[], bool]] = None
+        self._host_contains_cb: Optional[Callable[[int, int], bool]] = None
 
         self._active_tab: str = 'general'
         self._tab_buttons: Dict[str, Gtk.Button] = {}
@@ -166,11 +183,11 @@ class SettingsWindow(Gtk.Window):
         self._mode_buttons: Dict[str, Gtk.Button] = {}
         self._browser_buttons: Dict[str, Gtk.Button] = {}
         self._period_day_buttons: Dict[Optional[int], Gtk.Button] = {}
-        self._target_mode_buttons: Dict[str, Gtk.Button] = {}
         self._goal_day_tiles: Dict[int, Tuple[Gtk.Button, Gtk.Label, Gtk.Label, Gtk.Label]] = {}
         self._overlay_size_preset_buttons: Dict[str, Gtk.Button] = {}
         self._overlay_pos_buttons: Dict[str, Gtk.Button] = {}
         self._overlay_color_buttons: Dict[str, Gtk.Button] = {}
+        self._disclosures: List[Tuple[Gtk.Button, Gtk.Label, Gtk.Revealer]] = []
 
         self._draft_mode: str = 'hms'
         self._draft_browser: str = 'auto'
@@ -180,13 +197,14 @@ class SettingsWindow(Gtk.Window):
         self._draft_day_targets: Dict[int, int] = {}
         self._draft_off_weekdays: Set[int] = set()
         self._draft_skipped_dates: List[str] = []
-        self._selected_goal_wd: int = 2
+        self._selected_goal_wd: Optional[int] = None
         self._draft_overlay_color: str = DEFAULT_IDLE_OVERLAY_COLOR
         self._draft_overlay_pos_x: float = DEFAULT_IDLE_OVERLAY_POS_X
         self._draft_overlay_pos_y: float = DEFAULT_IDLE_OVERLAY_POS_Y
         self._draft_sound_preset: str = DEFAULT_SOUND_PRESET
         self._syncing_idle_time: bool = False
         self._syncing_day_controls: bool = False
+        self._goals_transient_warning: str = ''
 
         self._color_dialog_open: bool = False
         self._date_dialog_open: bool = False
@@ -194,23 +212,10 @@ class SettingsWindow(Gtk.Window):
         self._local_snapshot: Optional[LocalTrackerSnapshot] = None
         self._pending_update_url: str = ''
         self._pending_update_ver: str = ''
-        self._opened_at: float = 0.0
 
-        self.set_default_size(470, 620)
-        self.set_resizable(True)
-        self.set_position(Gtk.WindowPosition.CENTER)
-        self.get_style_context().add_class('xattendo-window')
-
-        self.connect('delete-event', self._on_delete)
-        self.connect('key-press-event', self._on_key_press)
-        self.connect('focus-out-event', self._on_focus_out)
-
-        outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
-        self.add(outer)
-
-        # Top Header ([X] Widget Settings + subtitle)
+        # Top Header ([X] Widget Settings + dynamic tab subtitle)
         header_wrap = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        header_wrap.set_border_width(14)
+        header_wrap.set_border_width(12)
 
         header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
         badge_x = Gtk.Label(label='X')
@@ -227,7 +232,7 @@ class SettingsWindow(Gtk.Window):
         title_col.pack_start(self.header_sub_lbl, False, False, 0)
         header.pack_start(title_col, True, True, 0)
         header_wrap.pack_start(header, False, False, 0)
-        outer.pack_start(header_wrap, False, False, 0)
+        self.pack_start(header_wrap, False, False, 0)
 
         # 4-Tab Bar: General | Goals | Alerts | About
         tab_bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
@@ -239,13 +244,16 @@ class SettingsWindow(Gtk.Window):
             btn.connect('clicked', lambda _b, tid=tab_id: self._switch_tab(tid))
             tab_bar.pack_start(btn, True, True, 0)
             self._tab_buttons[tab_id] = btn
-        outer.pack_start(tab_bar, False, False, 0)
+        self.pack_start(tab_bar, False, False, 0)
 
         # Scrollable Tab Stack
         scrolled = Gtk.ScrolledWindow()
         scrolled.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        scrolled.set_propagate_natural_height(True)
+        scrolled.set_min_content_height(300)
+        scrolled.set_max_content_height(370)
         scrolled.set_vexpand(True)
-        outer.pack_start(scrolled, True, True, 0)
+        self.pack_start(scrolled, True, True, 0)
 
         self.settings_stack = Gtk.Stack()
         self.settings_stack.set_transition_type(Gtk.StackTransitionType.NONE)
@@ -256,14 +264,13 @@ class SettingsWindow(Gtk.Window):
         self.settings_stack.add_named(self._build_about_tab(), 'about')
         scrolled.add(self.settings_stack)
 
-        # Sticky Footer: Cancel / Save
+        # Action Footer: Cancel / Save (above Overview | Settings bar)
         footer = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-        footer.set_border_width(12)
-        footer.get_style_context().add_class('xattendo-bottom-nav')
+        footer.get_style_context().add_class('xattendo-settings-footer')
 
         self.cancel_btn = Gtk.Button()
         self.cancel_btn.get_style_context().add_class('xattendo-btn')
-        self.cancel_btn.connect('clicked', lambda *_: self.close_window())
+        self.cancel_btn.connect('clicked', self._on_cancel_clicked)
 
         self.save_btn = Gtk.Button()
         self.save_btn.get_style_context().add_class('xattendo-btn-primary')
@@ -271,10 +278,16 @@ class SettingsWindow(Gtk.Window):
 
         footer.pack_end(self.save_btn, False, False, 0)
         footer.pack_end(self.cancel_btn, False, False, 0)
-        outer.pack_end(footer, False, False, 0)
+        self.pack_end(footer, False, False, 0)
 
         self._switch_tab('general')
         self._sync_from_config()
+
+    def _get_parent_window(self) -> Optional[Gtk.Window]:
+        if self._get_parent_window_cb is not None:
+            return self._get_parent_window_cb()
+        toplevel = self.get_toplevel()
+        return toplevel if isinstance(toplevel, Gtk.Window) else None
 
     def _lang(self) -> str:
         return normalize_lang(self.config_service.config.language)
@@ -294,38 +307,71 @@ class SettingsWindow(Gtk.Window):
                 ctx.add_class('active')
             else:
                 ctx.remove_class('active')
+        self.header_sub_lbl.set_text(tr(self._lang(), f'settings_sub_{tab_id}'))
 
-    def _build_collapsible(self, content: Gtk.Widget) -> Tuple[Gtk.Box, Gtk.Button, Gtk.Revealer]:
-        wrap = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+    @staticmethod
+    def _set_disclosure_open(
+        btn: Gtk.Button,
+        chevron_lbl: Gtk.Label,
+        revealer: Gtk.Revealer,
+        open_state: bool,
+    ) -> None:
+        revealer.set_reveal_child(bool(open_state))
+        ctx = btn.get_style_context()
+        if open_state:
+            ctx.add_class('expanded')
+            chevron_lbl.set_text('⌄')
+        else:
+            ctx.remove_class('expanded')
+            chevron_lbl.set_text('›')
+
+    def _build_disclosure_row(
+        self,
+        content: Gtk.Widget,
+        on_toggled: Optional[Callable[[bool], None]] = None,
+    ) -> Tuple[Gtk.Box, Gtk.Button, Gtk.Label, Gtk.Label, Gtk.Label, Gtk.Revealer]:
+        wrap = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+
         btn = Gtk.Button()
-        btn.get_style_context().add_class('xattendo-expander-btn')
-        lbl = Gtk.Label(xalign=0)
-        btn.add(lbl)
+        btn.get_style_context().add_class('xattendo-disclosure-btn')
         btn.set_halign(Gtk.Align.FILL)
+
+        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        title_lbl = Gtk.Label(xalign=0)
+        title_lbl.get_style_context().add_class('xattendo-disclosure-title')
+        summary_lbl = Gtk.Label(xalign=1)
+        summary_lbl.get_style_context().add_class('xattendo-disclosure-summary')
+        summary_lbl.set_ellipsize(Pango.EllipsizeMode.END)
+        chevron_lbl = Gtk.Label(label='›')
+        chevron_lbl.get_style_context().add_class('xattendo-disclosure-chevron')
+        chevron_lbl.set_valign(Gtk.Align.CENTER)
+
+        row.pack_start(title_lbl, True, True, 0)
+        row.pack_end(chevron_lbl, False, False, 0)
+        row.pack_end(summary_lbl, False, False, 4)
+        btn.add(row)
+
+        inner_wrap = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        inner_wrap.set_margin_top(8)
+        inner_wrap.add(content)
 
         revealer = Gtk.Revealer()
         revealer.set_transition_type(Gtk.RevealerTransitionType.SLIDE_DOWN)
         revealer.set_transition_duration(160)
         revealer.set_reveal_child(False)
-        revealer.add(content)
+        revealer.add(inner_wrap)
 
         def _toggle(_b: Gtk.Button) -> None:
-            revealer.set_reveal_child(not revealer.get_reveal_child())
-            self._set_expander_label(btn, revealer, tr(self._lang(), 'advanced_toggle'))
+            new_state = not revealer.get_reveal_child()
+            self._set_disclosure_open(btn, chevron_lbl, revealer, new_state)
+            if on_toggled is not None:
+                on_toggled(new_state)
 
         btn.connect('clicked', _toggle)
         wrap.pack_start(btn, False, False, 0)
         wrap.pack_start(revealer, False, False, 0)
-        return (wrap, btn, revealer)
-
-    @staticmethod
-    def _set_expander_label(btn: Gtk.Button, revealer: Gtk.Revealer, text: str) -> None:
-        arrow = '▾' if revealer.get_reveal_child() else '▸'
-        child = btn.get_child()
-        if isinstance(child, Gtk.Label):
-            child.set_text(f'{arrow}  {text}')
-        else:
-            btn.set_label(f'{arrow}  {text}')
+        self._disclosures.append((btn, chevron_lbl, revealer))
+        return (wrap, btn, title_lbl, summary_lbl, chevron_lbl, revealer)
 
     @staticmethod
     def _style_segmented_buttons(mapping: Dict[object, Gtk.Button], active_key: object) -> None:
@@ -360,52 +406,57 @@ class SettingsWindow(Gtk.Window):
         hdr_row.pack_end(self.acc_synced_lbl, False, False, 0)
         box.pack_start(hdr_row, False, False, 0)
 
-        intra_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        # Single-line compact status row: 42 Intra ● Linked   Attendo ● Linked
+        status_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        intra_grp = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=5)
         intra_name_lbl = Gtk.Label(label='42 Intra', xalign=0)
         intra_name_lbl.get_style_context().add_class('xattendo-field-label')
         self.intra_dot_lbl = Gtk.Label(label='●')
         self.intra_dot_lbl.get_style_context().add_class('xattendo-account-dot')
-        self.intra_status_lbl = Gtk.Label(xalign=1)
+        self.intra_status_lbl = Gtk.Label(xalign=0)
         self.intra_status_lbl.get_style_context().add_class('xattendo-account-state')
-        intra_row.pack_start(intra_name_lbl, True, True, 0)
-        intra_row.pack_end(self.intra_status_lbl, False, False, 0)
-        intra_row.pack_end(self.intra_dot_lbl, False, False, 4)
-        box.pack_start(intra_row, False, False, 0)
+        intra_grp.pack_start(intra_name_lbl, False, False, 0)
+        intra_grp.pack_start(self.intra_dot_lbl, False, False, 0)
+        intra_grp.pack_start(self.intra_status_lbl, False, False, 0)
 
-        att_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        att_grp = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=5)
         att_name_lbl = Gtk.Label(label='Attendo', xalign=0)
         att_name_lbl.get_style_context().add_class('xattendo-field-label')
         self.attendo_dot_lbl = Gtk.Label(label='●')
         self.attendo_dot_lbl.get_style_context().add_class('xattendo-account-dot')
-        self.attendo_status_lbl = Gtk.Label(xalign=1)
+        self.attendo_status_lbl = Gtk.Label(xalign=0)
         self.attendo_status_lbl.get_style_context().add_class('xattendo-account-state')
-        att_row.pack_start(att_name_lbl, True, True, 0)
-        att_row.pack_end(self.attendo_status_lbl, False, False, 0)
-        att_row.pack_end(self.attendo_dot_lbl, False, False, 4)
-        box.pack_start(att_row, False, False, 0)
+        att_grp.pack_start(att_name_lbl, False, False, 0)
+        att_grp.pack_start(self.attendo_dot_lbl, False, False, 0)
+        att_grp.pack_start(self.attendo_status_lbl, False, False, 0)
 
-        btn_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        btn_row.set_homogeneous(True)
+        status_row.pack_start(intra_grp, False, False, 0)
+        status_row.pack_start(att_grp, False, False, 4)
+        box.pack_start(status_row, False, False, 0)
+
+        # Full-width white primary CTA: Sync Now
         self.sync_now_btn = Gtk.Button()
         self.sync_now_btn.get_style_context().add_class('xattendo-btn-sync')
         self.sync_now_btn.connect('clicked', lambda *_: self.on_sync_accounts())
+        box.pack_start(self.sync_now_btn, False, False, 2)
+
+        # Disclosure 1: Sign in & auto-sync (every X s/m)
+        sync_body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         self.web_login_btn = Gtk.Button()
         self.web_login_btn.get_style_context().add_class('xattendo-btn')
         self.web_login_btn.connect('clicked', self._on_web_login_clicked)
-        btn_row.pack_start(self.sync_now_btn, True, True, 0)
-        btn_row.pack_start(self.web_login_btn, True, True, 0)
-        box.pack_start(btn_row, False, False, 2)
+        sync_body.pack_start(self.web_login_btn, False, False, 0)
 
         int_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
         self.refresh_int_lbl = Gtk.Label(xalign=0)
         self.refresh_int_lbl.get_style_context().add_class('xattendo-field-label')
         self.refresh_combo = Gtk.ComboBoxText()
+        self.refresh_combo.connect('changed', lambda *_: self._refresh_acc_sync_summary())
         int_row.pack_start(self.refresh_int_lbl, True, True, 0)
         int_row.pack_end(self.refresh_combo, False, False, 0)
-        box.pack_start(int_row, False, False, 0)
+        sync_body.pack_start(int_row, False, False, 0)
 
-        box.pack_start(self._make_divider(), False, False, 0)
-
+        # Nested Disclosure 2: Browser & cookies
         adv_body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         self.browser_lbl = Gtk.Label(xalign=0)
         self.browser_lbl.get_style_context().add_class('xattendo-hint')
@@ -457,8 +508,25 @@ class SettingsWindow(Gtk.Window):
         adv_actions.pack_start(self.clear_cookies_btn, True, True, 0)
         adv_body.pack_start(adv_actions, False, False, 2)
 
-        acc_adv_wrap, self.acc_adv_btn, self.acc_adv_revealer = self._build_collapsible(adv_body)
-        box.pack_start(acc_adv_wrap, False, False, 0)
+        (
+            acc_adv_wrap,
+            self.acc_adv_btn,
+            self.acc_adv_title_lbl,
+            self.acc_adv_summary_lbl,
+            self.acc_adv_chev_lbl,
+            self.acc_adv_revealer,
+        ) = self._build_disclosure_row(adv_body)
+        sync_body.pack_start(acc_adv_wrap, False, False, 0)
+
+        (
+            acc_sync_wrap,
+            self.acc_sync_btn,
+            self.acc_sync_title_lbl,
+            self.acc_sync_summary_lbl,
+            self.acc_sync_chev_lbl,
+            self.acc_sync_revealer,
+        ) = self._build_disclosure_row(sync_body)
+        box.pack_start(acc_sync_wrap, False, False, 0)
         return box
 
     def _build_language_section(self) -> Gtk.Widget:
@@ -524,9 +592,13 @@ class SettingsWindow(Gtk.Window):
         self.notif_lbl = Gtk.Label(xalign=0)
         self.notif_lbl.get_style_context().add_class('xattendo-field-label')
         self.notif_switch = Gtk.Switch()
+        self.notif_switch.connect('notify::active', lambda sw, *_: self._sync_notif_sensitivity())
         notif_row.pack_start(self.notif_lbl, True, True, 0)
         notif_row.pack_end(self.notif_switch, False, False, 0)
         box.pack_start(notif_row, False, False, 0)
+
+        # Disclosure: Advanced (Bar position, Pill display, Notification details)
+        adv_body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
 
         pos_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
         self.bar_pos_lbl = Gtk.Label(xalign=0)
@@ -542,7 +614,7 @@ class SettingsWindow(Gtk.Window):
             self.preset_row.pack_start(btn, True, True, 0)
             self._preset_buttons[preset] = btn
         pos_row.pack_end(self.preset_row, False, False, 0)
-        box.pack_start(pos_row, False, False, 0)
+        adv_body.pack_start(pos_row, False, False, 0)
 
         disp_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
         self.pill_mode_lbl = Gtk.Label(xalign=0)
@@ -558,18 +630,18 @@ class SettingsWindow(Gtk.Window):
             self.pill_mode_row.pack_start(btn, True, True, 0)
             self._mode_buttons[mode] = btn
         disp_row.pack_end(self.pill_mode_row, False, False, 0)
-        box.pack_start(disp_row, False, False, 0)
+        adv_body.pack_start(disp_row, False, False, 0)
 
-        box.pack_start(self._make_divider(), False, False, 0)
+        adv_body.pack_start(self._make_divider(), False, False, 0)
 
-        notif_adv_body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        self.notif_details_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         goal_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
         self.goal_notify_lbl = Gtk.Label(xalign=0)
         self.goal_notify_lbl.get_style_context().add_class('xattendo-field-label')
         self.goal_notify_switch = Gtk.Switch()
         goal_row.pack_start(self.goal_notify_lbl, True, True, 0)
         goal_row.pack_end(self.goal_notify_switch, False, False, 0)
-        notif_adv_body.pack_start(goal_row, False, False, 0)
+        self.notif_details_box.pack_start(goal_row, False, False, 0)
 
         almost_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
         self.almost_lbl = Gtk.Label(xalign=0)
@@ -578,7 +650,7 @@ class SettingsWindow(Gtk.Window):
         self.almost_switch.connect('notify::active', lambda sw, *_: self.almost_spin.set_sensitive(sw.get_active()))
         almost_row.pack_start(self.almost_lbl, True, True, 0)
         almost_row.pack_end(self.almost_switch, False, False, 0)
-        notif_adv_body.pack_start(almost_row, False, False, 0)
+        self.notif_details_box.pack_start(almost_row, False, False, 0)
 
         min_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
         self.almost_min_lbl = Gtk.Label(xalign=0)
@@ -591,14 +663,23 @@ class SettingsWindow(Gtk.Window):
         min_row.pack_start(self.almost_min_lbl, True, True, 0)
         min_row.pack_end(self.min_unit_lbl, False, False, 2)
         min_row.pack_end(self.almost_spin, False, False, 4)
-        notif_adv_body.pack_start(min_row, False, False, 0)
+        self.notif_details_box.pack_start(min_row, False, False, 0)
 
-        notif_adv_wrap, self.notif_adv_btn, self.notif_adv_revealer = self._build_collapsible(notif_adv_body)
-        box.pack_start(notif_adv_wrap, False, False, 0)
+        adv_body.pack_start(self.notif_details_box, False, False, 0)
+
+        (
+            display_adv_wrap,
+            self.display_adv_btn,
+            self.display_adv_title_lbl,
+            self.display_adv_summary_lbl,
+            self.display_adv_chev_lbl,
+            self.display_adv_revealer,
+        ) = self._build_disclosure_row(adv_body)
+        box.pack_start(display_adv_wrap, False, False, 0)
         return box
 
     # ------------------------------------------------------------------
-    # Tab 2: Goals (Daily Target + Per-Day Override + Off Days)
+    # Tab 2: Goals (Daily Target + On-Demand Day Editor + Off Days)
     # ------------------------------------------------------------------
     def _build_goals_tab(self) -> Gtk.Widget:
         page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
@@ -611,10 +692,12 @@ class SettingsWindow(Gtk.Window):
         t_hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         self.daily_target_sec_lbl = Gtk.Label(xalign=0)
         self.daily_target_sec_lbl.get_style_context().add_class('xattendo-section-title')
-        self.per_day_badge_lbl = Gtk.Label(xalign=1)
-        self.per_day_badge_lbl.get_style_context().add_class('xattendo-stat-cyan')
+        self.reset_all_auto_btn = Gtk.Button()
+        self.reset_all_auto_btn.get_style_context().add_class('xattendo-flat-link')
+        self.reset_all_auto_btn.set_no_show_all(True)
+        self.reset_all_auto_btn.connect('clicked', self._on_reset_all_to_auto)
         t_hdr.pack_start(self.daily_target_sec_lbl, True, True, 0)
-        t_hdr.pack_end(self.per_day_badge_lbl, False, False, 0)
+        t_hdr.pack_end(self.reset_all_auto_btn, False, False, 0)
         target_card.pack_start(t_hdr, False, False, 0)
 
         # Default target row
@@ -641,24 +724,6 @@ class SettingsWindow(Gtk.Window):
         def_row.pack_end(def_right, False, False, 0)
         target_card.pack_start(def_row, False, False, 0)
 
-        # Mode row: Auto | Manual
-        mode_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        self.target_mode_lbl = Gtk.Label(xalign=0)
-        self.target_mode_lbl.get_style_context().add_class('xattendo-field-label')
-        mode_row.pack_start(self.target_mode_lbl, True, True, 0)
-
-        self.target_mode_seg = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=2)
-        self.target_mode_seg.set_homogeneous(True)
-        self.target_mode_seg.get_style_context().add_class('xattendo-segmented')
-        for m_key in ('auto', 'manual'):
-            btn = Gtk.Button()
-            btn.get_style_context().add_class('xattendo-seg-btn')
-            btn.connect('clicked', lambda _b, k=m_key: self._select_target_mode(k == 'manual'))
-            self.target_mode_seg.pack_start(btn, True, True, 0)
-            self._target_mode_buttons[m_key] = btn
-        mode_row.pack_end(self.target_mode_seg, False, False, 0)
-        target_card.pack_start(mode_row, False, False, 0)
-
         # 7 Day Tiles (Mon..Sun)
         self.goal_days_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=5)
         self.goal_days_row.set_homogeneous(True)
@@ -683,7 +748,15 @@ class SettingsWindow(Gtk.Window):
             self._goal_day_tiles[wd] = (tile_btn, name_lbl, val_lbl, dot_lbl)
         target_card.pack_start(self.goal_days_row, False, False, 2)
 
-        # Selected-day override inset box
+        # Hint shown when no day tile is selected
+        self.goals_tap_hint_lbl = Gtk.Label(xalign=0)
+        self.goals_tap_hint_lbl.set_line_wrap(True)
+        self.goals_tap_hint_lbl.set_max_width_chars(46)
+        self.goals_tap_hint_lbl.set_no_show_all(True)
+        self.goals_tap_hint_lbl.get_style_context().add_class('xattendo-hint')
+        target_card.pack_start(self.goals_tap_hint_lbl, False, False, 0)
+
+        # Selected-day override inset box inside Revealer (shown only when a day is tapped)
         day_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         day_box.get_style_context().add_class('xattendo-inset-card')
 
@@ -725,7 +798,13 @@ class SettingsWindow(Gtk.Window):
         day_links_row.pack_end(self.reset_auto_btn, False, False, 0)
         day_box.pack_start(day_links_row, False, False, 0)
 
-        target_card.pack_start(day_box, False, False, 0)
+        self.day_editor_revealer = Gtk.Revealer()
+        self.day_editor_revealer.set_transition_type(Gtk.RevealerTransitionType.SLIDE_DOWN)
+        self.day_editor_revealer.set_transition_duration(160)
+        self.day_editor_revealer.set_reveal_child(False)
+        self.day_editor_revealer.add(day_box)
+        target_card.pack_start(self.day_editor_revealer, False, False, 0)
+
         page.pack_start(target_card, False, False, 0)
 
         # OFF DAYS card
@@ -736,19 +815,15 @@ class SettingsWindow(Gtk.Window):
         self.off_days_sec_lbl.get_style_context().add_class('xattendo-section-title')
         off_card.pack_start(self.off_days_sec_lbl, False, False, 0)
 
+        off_body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=9)
+
         wk_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        wk_col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
         self.weekly_off_lbl = Gtk.Label(xalign=0)
         self.weekly_off_lbl.get_style_context().add_class('xattendo-field-label')
-        self.weekly_off_sub_lbl = Gtk.Label(xalign=0)
-        self.weekly_off_sub_lbl.get_style_context().add_class('xattendo-hint')
-        wk_col.pack_start(self.weekly_off_lbl, False, False, 0)
-        wk_col.pack_start(self.weekly_off_sub_lbl, False, False, 0)
-        wk_row.pack_start(wk_col, True, True, 0)
-
+        wk_row.pack_start(self.weekly_off_lbl, True, True, 0)
         self.weekly_off_chips_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
         wk_row.pack_end(self.weekly_off_chips_box, False, False, 0)
-        off_card.pack_start(wk_row, False, False, 0)
+        off_body.pack_start(wk_row, False, False, 0)
 
         skip_p_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         skip_p_col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
@@ -762,7 +837,7 @@ class SettingsWindow(Gtk.Window):
         self.skip_off_in_period_switch = Gtk.Switch()
         self.skip_off_in_period_switch.connect('notify::active', lambda *_: self._refresh_goals_ui())
         skip_p_row.pack_end(self.skip_off_in_period_switch, False, False, 0)
-        off_card.pack_start(skip_p_row, False, False, 0)
+        off_body.pack_start(skip_p_row, False, False, 0)
 
         sil_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         self.silence_idle_off_lbl = Gtk.Label(xalign=0)
@@ -770,7 +845,7 @@ class SettingsWindow(Gtk.Window):
         self.silence_idle_off_days_switch = Gtk.Switch()
         sil_row.pack_start(self.silence_idle_off_lbl, True, True, 0)
         sil_row.pack_end(self.silence_idle_off_days_switch, False, False, 0)
-        off_card.pack_start(sil_row, False, False, 0)
+        off_body.pack_start(sil_row, False, False, 0)
 
         one_off_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         self.one_off_dates_lbl = Gtk.Label(xalign=0)
@@ -784,11 +859,28 @@ class SettingsWindow(Gtk.Window):
         self.add_date_btn.get_style_context().add_class('xattendo-date-add-btn')
         self.add_date_btn.connect('clicked', self._on_add_date_clicked)
         one_off_row.pack_end(self.add_date_btn, False, False, 0)
-        off_card.pack_start(one_off_row, False, False, 0)
+        off_body.pack_start(one_off_row, False, False, 0)
+
+        (
+            off_days_wrap,
+            self.off_days_btn,
+            self.off_days_title_lbl,
+            self.off_days_summary_lbl,
+            self.off_days_chev_lbl,
+            self.off_days_revealer,
+        ) = self._build_disclosure_row(off_body)
+        off_card.pack_start(off_days_wrap, False, False, 0)
 
         self.goals_summary_lbl = Gtk.Label(xalign=0)
         self.goals_summary_lbl.get_style_context().add_class('xattendo-period-summary-bar')
         off_card.pack_start(self.goals_summary_lbl, False, False, 2)
+
+        self.goals_limit_lbl = Gtk.Label(xalign=0)
+        self.goals_limit_lbl.set_line_wrap(True)
+        self.goals_limit_lbl.set_max_width_chars(46)
+        self.goals_limit_lbl.set_no_show_all(True)
+        self.goals_limit_lbl.get_style_context().add_class('xattendo-goals-warning')
+        off_card.pack_start(self.goals_limit_lbl, False, False, 0)
 
         page.pack_start(off_card, False, False, 0)
         return page
@@ -809,23 +901,15 @@ class SettingsWindow(Gtk.Window):
         flash_card.pack_start(self.prelock_sec_lbl, False, False, 0)
 
         flash_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-        flash_col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
         self.idle_flash_lbl = Gtk.Label(xalign=0)
         self.idle_flash_lbl.get_style_context().add_class('xattendo-field-label')
-        self.idle_flash_hint_lbl = Gtk.Label(xalign=0)
-        self.idle_flash_hint_lbl.set_line_wrap(True)
-        self.idle_flash_hint_lbl.set_max_width_chars(40)
-        self.idle_flash_hint_lbl.get_style_context().add_class('xattendo-hint')
-        flash_col.pack_start(self.idle_flash_lbl, False, False, 0)
-        flash_col.pack_start(self.idle_flash_hint_lbl, False, False, 0)
-        flash_row.pack_start(flash_col, True, True, 0)
-
         self.idle_flash_switch = Gtk.Switch()
         self.idle_flash_switch.connect('notify::active', self._on_idle_flash_toggled)
+        flash_row.pack_start(self.idle_flash_lbl, True, True, 0)
         flash_row.pack_end(self.idle_flash_switch, False, False, 0)
         flash_card.pack_start(flash_row, False, False, 0)
 
-        self.idle_flash_controls_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        # Master toggle revealer for Pre-Lock Idle Flash
         idle_time_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         self.idle_after_lbl = Gtk.Label(xalign=0)
         self.idle_after_lbl.get_style_context().add_class('xattendo-field-label')
@@ -852,8 +936,22 @@ class SettingsWindow(Gtk.Window):
         self.idle_time_inputs_box.pack_start(self.idle_sec_spin, False, False, 2)
         self.idle_time_inputs_box.pack_start(self.idle_sec_unit_lbl, False, False, 0)
         idle_time_row.pack_end(self.idle_time_inputs_box, False, False, 0)
-        self.idle_flash_controls_box.pack_start(idle_time_row, False, False, 0)
-        flash_card.pack_start(self.idle_flash_controls_box, False, False, 0)
+
+        (
+            idle_trig_wrap,
+            self.idle_trigger_btn,
+            self.idle_trigger_title_lbl,
+            self.idle_trigger_summary_lbl,
+            self.idle_trigger_chev_lbl,
+            self.idle_trigger_revealer,
+        ) = self._build_disclosure_row(idle_time_row)
+
+        self.idle_flash_revealer = Gtk.Revealer()
+        self.idle_flash_revealer.set_transition_type(Gtk.RevealerTransitionType.SLIDE_DOWN)
+        self.idle_flash_revealer.set_transition_duration(160)
+        self.idle_flash_revealer.set_reveal_child(False)
+        self.idle_flash_revealer.add(idle_trig_wrap)
+        flash_card.pack_start(self.idle_flash_revealer, False, False, 0)
         page.pack_start(flash_card, False, False, 0)
 
         # SCREEN OVERLAY card
@@ -870,7 +968,7 @@ class SettingsWindow(Gtk.Window):
         self.idle_overlay_switch = Gtk.Switch()
         self.idle_overlay_switch.connect(
             'notify::active',
-            lambda sw, *_: self.idle_overlay_style_box.set_sensitive(sw.get_active()),
+            lambda sw, *_: self.overlay_controls_revealer.set_reveal_child(sw.get_active()),
         )
         ov_toggle_row.pack_start(self.idle_overlay_lbl, True, True, 0)
         ov_toggle_row.pack_end(self.idle_overlay_switch, False, False, 0)
@@ -878,25 +976,11 @@ class SettingsWindow(Gtk.Window):
 
         self.idle_overlay_style_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
 
-        # Top row: Mini Preview + drag hint (left) + Size presets & custom slider (right)
-        size_split = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
-        preview_col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
-        preview_col.set_valign(Gtk.Align.CENTER)
-        self.overlay_size_preview = OverlaySizePreview(
-            width=116,
-            height=66,
-            on_position_changed=self._on_overlay_pos_dragged,
-        )
-        self.overlay_drag_hint_lbl = Gtk.Label()
-        self.overlay_drag_hint_lbl.get_style_context().add_class('xattendo-hint')
-        preview_col.pack_start(self.overlay_size_preview, False, False, 0)
-        preview_col.pack_start(self.overlay_drag_hint_lbl, False, False, 0)
-        size_split.pack_start(preview_col, False, False, 0)
-
-        size_col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=5)
+        # Size presets row
+        size_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         self.idle_size_lbl = Gtk.Label(xalign=0)
         self.idle_size_lbl.get_style_context().add_class('xattendo-hint')
-        size_col.pack_start(self.idle_size_lbl, False, False, 0)
+        size_row.pack_start(self.idle_size_lbl, True, True, 0)
 
         self.overlay_size_seg = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=2)
         self.overlay_size_seg.set_homogeneous(True)
@@ -907,59 +991,10 @@ class SettingsWindow(Gtk.Window):
             btn.connect('clicked', lambda _b, p=pct: self.idle_overlay_size_scale.set_value(p))
             self.overlay_size_seg.pack_start(btn, True, True, 0)
             self._overlay_size_preset_buttons[key] = btn
-        size_col.pack_start(self.overlay_size_seg, False, False, 0)
+        size_row.pack_end(self.overlay_size_seg, False, False, 0)
+        self.idle_overlay_style_box.pack_start(size_row, False, False, 0)
 
-        cust_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-        self.overlay_custom_lbl = Gtk.Label(xalign=0)
-        self.overlay_custom_lbl.get_style_context().add_class('xattendo-hint')
-        self.idle_overlay_size_val_lbl = Gtk.Label(label='100%', xalign=1)
-        self.idle_overlay_size_val_lbl.get_style_context().add_class('xattendo-mono-sm')
-        cust_row.pack_start(self.overlay_custom_lbl, True, True, 0)
-        cust_row.pack_end(self.idle_overlay_size_val_lbl, False, False, 0)
-        size_col.pack_start(cust_row, False, False, 0)
-
-        size_adj = Gtk.Adjustment(
-            value=DEFAULT_IDLE_OVERLAY_SIZE_PCT,
-            lower=MIN_IDLE_OVERLAY_SIZE_PCT,
-            upper=MAX_IDLE_OVERLAY_SIZE_PCT,
-            step_increment=5,
-            page_increment=10,
-        )
-        self.idle_overlay_size_scale = Gtk.Scale(orientation=Gtk.Orientation.HORIZONTAL, adjustment=size_adj)
-        self.idle_overlay_size_scale.set_digits(0)
-        self.idle_overlay_size_scale.set_draw_value(False)
-        self.idle_overlay_size_scale.set_hexpand(True)
-        self.idle_overlay_size_scale.connect('value-changed', self._on_overlay_size_changed)
-        size_col.pack_start(self.idle_overlay_size_scale, False, False, 0)
-
-        size_split.pack_start(size_col, True, True, 0)
-        self.idle_overlay_style_box.pack_start(size_split, False, False, 0)
-
-        # Position quick-anchor row (active when size < 100%)
-        self.overlay_pos_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        self.overlay_pos_lbl = Gtk.Label(xalign=0)
-        self.overlay_pos_lbl.get_style_context().add_class('xattendo-hint')
-        self.overlay_pos_row.pack_start(self.overlay_pos_lbl, True, True, 0)
-
-        self.overlay_pos_seg = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=2)
-        self.overlay_pos_seg.get_style_context().add_class('xattendo-segmented')
-        pos_labels = {
-            'top_left': '↖',
-            'top_right': '↗',
-            'center': 'Center',
-            'bottom_left': '↙',
-            'bottom_right': '↘',
-        }
-        for key, px, py in OVERLAY_POSITION_PRESETS:
-            btn = Gtk.Button(label=pos_labels[key])
-            btn.get_style_context().add_class('xattendo-seg-btn')
-            btn.connect('clicked', lambda _b, x=px, y=py: self._select_overlay_position(x, y))
-            self.overlay_pos_seg.pack_start(btn, False, False, 0)
-            self._overlay_pos_buttons[key] = btn
-        self.overlay_pos_row.pack_end(self.overlay_pos_seg, False, False, 0)
-        self.idle_overlay_style_box.pack_start(self.overlay_pos_row, False, False, 0)
-
-        # Color row
+        # Color row (6 circular dots + custom)
         color_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         self.idle_color_lbl = Gtk.Label(xalign=0)
         self.idle_color_lbl.get_style_context().add_class('xattendo-hint')
@@ -968,7 +1003,7 @@ class SettingsWindow(Gtk.Window):
         self.idle_color_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
         for hex_col in IDLE_OVERLAY_PRESET_COLORS:
             btn = Gtk.Button()
-            btn.get_style_context().add_class('xattendo-color-swatch')
+            btn.get_style_context().add_class('xattendo-color-circle')
             btn.set_tooltip_text(hex_col)
             btn.add(self._make_color_dot(hex_col))
             btn.connect('clicked', lambda _b, c=hex_col: self._select_overlay_color(c))
@@ -988,7 +1023,9 @@ class SettingsWindow(Gtk.Window):
         color_row.pack_end(self.idle_color_row, False, False, 0)
         self.idle_overlay_style_box.pack_start(color_row, False, False, 0)
 
-        # Opacity row
+        # Disclosure: More options (opacity, custom size, position/preview when <100%, Preview overlay)
+        more_body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+
         opacity_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         self.idle_opacity_lbl = Gtk.Label(xalign=0)
         self.idle_opacity_lbl.get_style_context().add_class('xattendo-hint')
@@ -1012,14 +1049,103 @@ class SettingsWindow(Gtk.Window):
         self.idle_opacity_val_lbl.set_width_chars(4)
         self.idle_opacity_val_lbl.get_style_context().add_class('xattendo-mono-sm')
         opacity_row.pack_end(self.idle_opacity_val_lbl, False, False, 0)
-        self.idle_overlay_style_box.pack_start(opacity_row, False, False, 0)
+        more_body.pack_start(opacity_row, False, False, 0)
+
+        cust_size_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.overlay_custom_lbl = Gtk.Label(xalign=0)
+        self.overlay_custom_lbl.get_style_context().add_class('xattendo-hint')
+        cust_size_row.pack_start(self.overlay_custom_lbl, False, False, 0)
+
+        size_adj = Gtk.Adjustment(
+            value=DEFAULT_IDLE_OVERLAY_SIZE_PCT,
+            lower=MIN_IDLE_OVERLAY_SIZE_PCT,
+            upper=MAX_IDLE_OVERLAY_SIZE_PCT,
+            step_increment=5,
+            page_increment=10,
+        )
+        self.idle_overlay_size_scale = Gtk.Scale(orientation=Gtk.Orientation.HORIZONTAL, adjustment=size_adj)
+        self.idle_overlay_size_scale.set_digits(0)
+        self.idle_overlay_size_scale.set_draw_value(False)
+        self.idle_overlay_size_scale.set_hexpand(True)
+        self.idle_overlay_size_scale.connect('value-changed', self._on_overlay_size_changed)
+        cust_size_row.pack_start(self.idle_overlay_size_scale, True, True, 0)
+
+        self.idle_overlay_size_val_lbl = Gtk.Label(label='100%', xalign=1)
+        self.idle_overlay_size_val_lbl.set_width_chars(4)
+        self.idle_overlay_size_val_lbl.get_style_context().add_class('xattendo-mono-sm')
+        cust_size_row.pack_end(self.idle_overlay_size_val_lbl, False, False, 0)
+        more_body.pack_start(cust_size_row, False, False, 0)
+
+        # Conditional position & monitor preview (only revealed when custom size < 100%)
+        pos_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        preview_split = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        preview_col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        preview_col.set_valign(Gtk.Align.CENTER)
+        self.overlay_size_preview = OverlaySizePreview(
+            width=116,
+            height=66,
+            on_position_changed=self._on_overlay_pos_dragged,
+        )
+        self.overlay_drag_hint_lbl = Gtk.Label()
+        self.overlay_drag_hint_lbl.get_style_context().add_class('xattendo-hint')
+        preview_col.pack_start(self.overlay_size_preview, False, False, 0)
+        preview_col.pack_start(self.overlay_drag_hint_lbl, False, False, 0)
+        preview_split.pack_start(preview_col, False, False, 0)
+
+        self.overlay_pos_row = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        self.overlay_pos_row.set_valign(Gtk.Align.CENTER)
+        self.overlay_pos_lbl = Gtk.Label(xalign=0)
+        self.overlay_pos_lbl.get_style_context().add_class('xattendo-hint')
+        self.overlay_pos_row.pack_start(self.overlay_pos_lbl, False, False, 0)
+
+        self.overlay_pos_seg = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=2)
+        self.overlay_pos_seg.get_style_context().add_class('xattendo-segmented')
+        pos_labels = {
+            'top_left': '↖',
+            'top_right': '↗',
+            'center': 'Center',
+            'bottom_left': '↙',
+            'bottom_right': '↘',
+        }
+        for key, px, py in OVERLAY_POSITION_PRESETS:
+            btn = Gtk.Button(label=pos_labels[key])
+            btn.get_style_context().add_class('xattendo-seg-btn')
+            btn.connect('clicked', lambda _b, x=px, y=py: self._select_overlay_position(x, y))
+            self.overlay_pos_seg.pack_start(btn, False, False, 0)
+            self._overlay_pos_buttons[key] = btn
+        self.overlay_pos_row.pack_start(self.overlay_pos_seg, False, False, 0)
+        preview_split.pack_start(self.overlay_pos_row, True, True, 0)
+        pos_box.pack_start(preview_split, False, False, 0)
+
+        self.overlay_position_revealer = Gtk.Revealer()
+        self.overlay_position_revealer.set_transition_type(Gtk.RevealerTransitionType.SLIDE_DOWN)
+        self.overlay_position_revealer.set_transition_duration(160)
+        self.overlay_position_revealer.set_reveal_child(False)
+        self.overlay_position_revealer.add(pos_box)
+        more_body.pack_start(self.overlay_position_revealer, False, False, 0)
 
         self.idle_preview_btn = Gtk.Button()
         self.idle_preview_btn.get_style_context().add_class('xattendo-btn')
         self.idle_preview_btn.connect('clicked', self._on_preview_overlay_clicked)
-        self.idle_overlay_style_box.pack_start(self.idle_preview_btn, False, False, 0)
+        more_body.pack_start(self.idle_preview_btn, False, False, 0)
 
-        self.overlay_card.pack_start(self.idle_overlay_style_box, False, False, 0)
+        (
+            overlay_more_wrap,
+            self.overlay_more_btn,
+            self.overlay_more_title_lbl,
+            self.overlay_more_summary_lbl,
+            self.overlay_more_chev_lbl,
+            self.overlay_more_revealer,
+        ) = self._build_disclosure_row(more_body)
+        self.idle_overlay_style_box.pack_start(overlay_more_wrap, False, False, 0)
+
+        self.overlay_controls_revealer = Gtk.Revealer()
+        self.overlay_controls_revealer.set_transition_type(Gtk.RevealerTransitionType.SLIDE_DOWN)
+        self.overlay_controls_revealer.set_transition_duration(160)
+        self.overlay_controls_revealer.set_reveal_child(False)
+        self.overlay_controls_revealer.add(self.idle_overlay_style_box)
+
+        self.overlay_card.pack_start(self.overlay_controls_revealer, False, False, 0)
         page.pack_start(self.overlay_card, False, False, 0)
 
         # SOUND card (pre-lock alert sound, disabled by default)
@@ -1029,29 +1155,25 @@ class SettingsWindow(Gtk.Window):
         s_hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         self.sound_sec_lbl = Gtk.Label(xalign=0)
         self.sound_sec_lbl.get_style_context().add_class('xattendo-section-title')
-        self.sound_off_default_lbl = Gtk.Label(xalign=1)
-        self.sound_off_default_lbl.get_style_context().add_class('xattendo-hint')
+        self.sound_status_lbl = Gtk.Label(xalign=1)
+        self.sound_status_lbl.get_style_context().add_class('xattendo-hint')
         s_hdr.pack_start(self.sound_sec_lbl, True, True, 0)
-        s_hdr.pack_end(self.sound_off_default_lbl, False, False, 0)
+        s_hdr.pack_end(self.sound_status_lbl, False, False, 0)
         self.sound_card.pack_start(s_hdr, False, False, 0)
 
         sound_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-        sound_col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
         self.sound_lbl = Gtk.Label(xalign=0)
         self.sound_lbl.get_style_context().add_class('xattendo-field-label')
-        self.sound_hint_lbl = Gtk.Label(xalign=0)
-        self.sound_hint_lbl.get_style_context().add_class('xattendo-hint')
-        sound_col.pack_start(self.sound_lbl, False, False, 0)
-        sound_col.pack_start(self.sound_hint_lbl, False, False, 0)
-        sound_row.pack_start(sound_col, True, True, 0)
-
         self.sound_switch = Gtk.Switch()
-        self.sound_switch.connect(
-            'notify::active',
-            lambda sw, *_: self.sound_controls_box.set_sensitive(sw.get_active()),
-        )
+        self.sound_switch.connect('notify::active', self._on_sound_toggled)
+        sound_row.pack_start(self.sound_lbl, True, True, 0)
         sound_row.pack_end(self.sound_switch, False, False, 0)
         self.sound_card.pack_start(sound_row, False, False, 0)
+
+        self.sound_hint_lbl = Gtk.Label(xalign=0)
+        self.sound_hint_lbl.set_no_show_all(True)
+        self.sound_hint_lbl.get_style_context().add_class('xattendo-hint')
+        self.sound_card.pack_start(self.sound_hint_lbl, False, False, 0)
 
         self.sound_controls_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         preset_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
@@ -1091,49 +1213,24 @@ class SettingsWindow(Gtk.Window):
         self.sound_volume_scale.connect('value-changed', self._on_sound_volume_changed)
         self.sound_controls_box.pack_start(self.sound_volume_scale, False, False, 0)
 
-        self.sound_card.pack_start(self.sound_controls_box, False, False, 0)
+        self.sound_controls_revealer = Gtk.Revealer()
+        self.sound_controls_revealer.set_transition_type(Gtk.RevealerTransitionType.SLIDE_DOWN)
+        self.sound_controls_revealer.set_transition_duration(160)
+        self.sound_controls_revealer.set_reveal_child(False)
+        self.sound_controls_revealer.add(self.sound_controls_box)
+
+        self.sound_card.pack_start(self.sound_controls_revealer, False, False, 0)
         page.pack_start(self.sound_card, False, False, 0)
         return page
 
     # ------------------------------------------------------------------
-    # Tab 4: About (App, Version, Creator)
+    # Tab 4: About (Version, Creator, App Maintenance)
     # ------------------------------------------------------------------
     def _build_about_tab(self) -> Gtk.Widget:
         page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
         page.set_border_width(14)
 
-        app_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        app_card.get_style_context().add_class('xattendo-section')
-        self.app_sec_lbl = Gtk.Label(xalign=0)
-        self.app_sec_lbl.get_style_context().add_class('xattendo-section-title')
-        app_card.pack_start(self.app_sec_lbl, False, False, 0)
-
-        row1 = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        row1.set_homogeneous(True)
-        self.guide_btn = Gtk.Button()
-        self.guide_btn.get_style_context().add_class('xattendo-btn')
-        self.guide_btn.connect('clicked', self._on_guide_clicked)
-        self.reset_pos_btn = Gtk.Button()
-        self.reset_pos_btn.get_style_context().add_class('xattendo-btn')
-        self.reset_pos_btn.connect('clicked', lambda *_: self.on_reset_position())
-        row1.pack_start(self.guide_btn, True, True, 0)
-        row1.pack_start(self.reset_pos_btn, True, True, 0)
-        app_card.pack_start(row1, False, False, 0)
-
-        row2 = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        row2.set_homogeneous(True)
-        self.reload_app_btn = Gtk.Button()
-        self.reload_app_btn.get_style_context().add_class('xattendo-btn')
-        self.reload_app_btn.connect('clicked', self._on_reload_clicked)
-        self.quit_app_btn = Gtk.Button()
-        self.quit_app_btn.get_style_context().add_class('xattendo-btn')
-        self.quit_app_btn.get_style_context().add_class('xattendo-btn-danger')
-        self.quit_app_btn.connect('clicked', self._on_quit_clicked)
-        row2.pack_start(self.reload_app_btn, True, True, 0)
-        row2.pack_start(self.quit_app_btn, True, True, 0)
-        app_card.pack_start(row2, False, False, 0)
-        page.pack_start(app_card, False, False, 0)
-
+        # 1. VERSION card
         upd_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         upd_card.get_style_context().add_class('xattendo-section')
         self.version_sec_lbl = Gtk.Label(xalign=0)
@@ -1151,6 +1248,7 @@ class SettingsWindow(Gtk.Window):
         upd_card.pack_start(upd_row, False, False, 0)
         page.pack_start(upd_card, False, False, 0)
 
+        # 2. CREATOR card
         self.author_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         self.author_card.get_style_context().add_class('xattendo-author-card')
         self.creator_sec_lbl = Gtk.Label(xalign=0)
@@ -1193,11 +1291,88 @@ class SettingsWindow(Gtk.Window):
         self.author_card.pack_start(c_row, False, False, 0)
         page.pack_start(self.author_card, False, False, 0)
 
+        # 3. APP card (collapsed Maintenance disclosure)
+        app_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        app_card.get_style_context().add_class('xattendo-section')
+        self.app_sec_lbl = Gtk.Label(xalign=0)
+        self.app_sec_lbl.get_style_context().add_class('xattendo-section-title')
+        app_card.pack_start(self.app_sec_lbl, False, False, 0)
+
+        maint_body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        row1 = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        row1.set_homogeneous(True)
+        self.guide_btn = Gtk.Button()
+        self.guide_btn.get_style_context().add_class('xattendo-btn')
+        self.guide_btn.connect('clicked', self._on_guide_clicked)
+        self.reset_pos_btn = Gtk.Button()
+        self.reset_pos_btn.get_style_context().add_class('xattendo-btn')
+        self.reset_pos_btn.connect('clicked', lambda *_: self.on_reset_position())
+        row1.pack_start(self.guide_btn, True, True, 0)
+        row1.pack_start(self.reset_pos_btn, True, True, 0)
+        maint_body.pack_start(row1, False, False, 0)
+
+        row2 = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        row2.set_homogeneous(True)
+        self.reload_app_btn = Gtk.Button()
+        self.reload_app_btn.get_style_context().add_class('xattendo-btn')
+        self.reload_app_btn.connect('clicked', self._on_reload_clicked)
+        self.quit_app_btn = Gtk.Button()
+        self.quit_app_btn.get_style_context().add_class('xattendo-btn')
+        self.quit_app_btn.get_style_context().add_class('xattendo-btn-danger')
+        self.quit_app_btn.connect('clicked', self._on_quit_clicked)
+        row2.pack_start(self.reload_app_btn, True, True, 0)
+        row2.pack_start(self.quit_app_btn, True, True, 0)
+        maint_body.pack_start(row2, False, False, 0)
+
+        (
+            maint_wrap,
+            self.about_maint_btn,
+            self.about_maint_title_lbl,
+            self.about_maint_summary_lbl,
+            self.about_maint_chev_lbl,
+            self.about_maint_revealer,
+        ) = self._build_disclosure_row(maint_body)
+        app_card.pack_start(maint_wrap, False, False, 0)
+        page.pack_start(app_card, False, False, 0)
+
         return page
 
     # ------------------------------------------------------------------
     # Handlers & Draft Sync
     # ------------------------------------------------------------------
+    def _sync_notif_sensitivity(self) -> None:
+        active = self.notif_switch.get_active()
+        self.notif_details_box.set_sensitive(active)
+
+    def _refresh_acc_sync_summary(self) -> None:
+        lang = self._lang()
+        raw_id = self.refresh_combo.get_active_id() or str(DEFAULT_REFRESH_INTERVAL)
+        try:
+            sec = int(raw_id)
+        except ValueError:
+            sec = DEFAULT_REFRESH_INTERVAL
+        if sec < 60:
+            self.acc_sync_summary_lbl.set_text(tr(lang, 'sync_summary_sec', sec=sec))
+        else:
+            self.acc_sync_summary_lbl.set_text(tr(lang, 'sync_summary_min', min=max(1, sec // 60)))
+
+    def _refresh_trigger_summary(self) -> None:
+        lang = self._lang()
+        mins = int(self.idle_min_spin.get_value())
+        secs = int(self.idle_sec_spin.get_value())
+        if mins > 0 and secs > 0:
+            txt = tr(lang, 'trigger_time_summary', m=mins, s=secs)
+        elif mins > 0:
+            txt = tr(lang, 'trigger_time_summary_m_only', m=mins)
+        else:
+            txt = tr(lang, 'trigger_time_summary_s_only', s=secs)
+        self.idle_trigger_summary_lbl.set_text(txt)
+
+    def _refresh_overlay_more_summary(self) -> None:
+        lang = self._lang()
+        pct = int(round(self.idle_opacity_scale.get_value()))
+        self.overlay_more_summary_lbl.set_text(tr(lang, 'overlay_more_summary', opacity=pct))
+
     def _on_language_selected(self, lang: str) -> None:
         norm = normalize_lang(lang)
         if self.config_service.config.language == norm:
@@ -1234,56 +1409,112 @@ class SettingsWindow(Gtk.Window):
     def _on_default_target_changed(self, minutes: int) -> None:
         self._draft_default_target_min = minutes
         self._draft_manual_enabled = True
-        self._style_segmented_buttons(self._target_mode_buttons, 'manual')
+        self._goals_transient_warning = ''
         self._refresh_goals_ui()
 
-    def _select_target_mode(self, manual: bool) -> None:
-        self._draft_manual_enabled = bool(manual)
-        self._style_segmented_buttons(self._target_mode_buttons, 'manual' if manual else 'auto')
+    def _on_reset_all_to_auto(self, _btn: Gtk.Button) -> None:
+        if self._draft_manual_enabled:
+            self._draft_manual_enabled = False
+            plan = self._compute_goals_plan()
+            remaining_wds = {d.weekday() for d in plan.working_dates}
+            if not remaining_wds:
+                remaining_wds = {wd for wd in range(7) if wd not in self._draft_off_weekdays}
+            if remaining_wds and all(wd in self._draft_day_targets for wd in remaining_wds):
+                self._draft_day_targets.clear()
+        else:
+            self._draft_day_targets.clear()
+        self._goals_transient_warning = ''
         self._refresh_goals_ui()
 
     def _select_goal_day(self, wd: int) -> None:
-        self._selected_goal_wd = wd
+        if self._selected_goal_wd == wd:
+            self._selected_goal_wd = None
+        else:
+            self._selected_goal_wd = wd
         self._refresh_goals_ui()
 
     def _on_selected_day_target_changed(self, minutes: int) -> None:
-        if self._syncing_day_controls:
+        if self._syncing_day_controls or self._selected_goal_wd is None:
             return
-        self._draft_manual_enabled = True
-        self._style_segmented_buttons(self._target_mode_buttons, 'manual')
         self._draft_day_targets[self._selected_goal_wd] = minutes
+        self._goals_transient_warning = ''
         self._refresh_goals_ui()
 
+    def _format_off_limit_message(self, reason: str, min_days: int, hrs: float) -> str:
+        lang = self._lang()
+        if reason == 'weekly_limit':
+            return tr(
+                lang,
+                'goals_off_limit_weekly_fmt',
+                min_days=min_days,
+                target=format_compact_hours(hrs * 3600.0),
+            )
+        return tr(
+            lang,
+            'goals_off_limit_period_fmt',
+            left=format_compact_hours(hrs * 3600.0),
+            min_days=min_days,
+        )
+
+    def _check_can_add_off_day(
+        self,
+        add_weekday: Optional[int] = None,
+        add_skipped_date: Optional[str] = None,
+    ) -> Tuple[bool, str, int, float]:
+        cfg = self.config_service.config
+        return can_add_off_day(
+            local=self._local_snapshot,
+            linked=self._linked_state,
+            fallback_target_hours=cfg.period_target_hours,
+            off_weekdays=self._draft_off_weekdays,
+            skipped_dates=self._draft_skipped_dates,
+            skip_off_days_in_period=self.skip_off_in_period_switch.get_active(),
+            add_weekday=add_weekday,
+            add_skipped_date=add_skipped_date,
+        )
+
     def _on_day_off_toggled(self, sw: Gtk.Switch, _pspec) -> None:
-        if self._syncing_day_controls:
+        if self._syncing_day_controls or self._selected_goal_wd is None:
             return
         if sw.get_active():
+            allowed, reason, min_days, hrs = self._check_can_add_off_day(add_weekday=self._selected_goal_wd)
+            if not allowed:
+                self._syncing_day_controls = True
+                try:
+                    sw.set_active(False)
+                finally:
+                    self._syncing_day_controls = False
+                self._goals_transient_warning = self._format_off_limit_message(reason, min_days, hrs)
+                self._refresh_goals_ui()
+                return
             self._draft_off_weekdays.add(self._selected_goal_wd)
+            self._goals_transient_warning = ''
         else:
             self._draft_off_weekdays.discard(self._selected_goal_wd)
+            self._goals_transient_warning = ''
         self._refresh_goals_ui()
 
     def _on_copy_to_workdays(self, _btn: Gtk.Button) -> None:
         val = self.day_target_stepper.get_minutes()
         self._draft_manual_enabled = True
-        self._style_segmented_buttons(self._target_mode_buttons, 'manual')
+        self._goals_transient_warning = ''
         for wd in range(7):
             if wd not in self._draft_off_weekdays:
                 self._draft_day_targets[wd] = val
         self._refresh_goals_ui()
 
     def _on_reset_day_to_auto(self, _btn: Gtk.Button) -> None:
-        if self._selected_goal_wd in self._draft_day_targets:
+        if self._selected_goal_wd is not None and self._selected_goal_wd in self._draft_day_targets:
             del self._draft_day_targets[self._selected_goal_wd]
         else:
             self._draft_manual_enabled = False
             self._draft_day_targets.clear()
-            self._style_segmented_buttons(self._target_mode_buttons, 'auto')
+        self._goals_transient_warning = ''
         self._refresh_goals_ui()
 
     def _on_add_date_clicked(self, _btn: Gtk.Button) -> None:
         lang = self._lang()
-        dialog = Gtk.Dialog(title=tr(lang, 'add_date_title'), transient_for=self, modal=True)
+        dialog = Gtk.Dialog(title=tr(lang, 'add_date_title'), transient_for=self._get_parent_window(), modal=True)
         dialog.get_style_context().add_class('xattendo-window')
         dialog.add_button(tr(lang, 'cancel'), Gtk.ResponseType.CANCEL)
         add_btn = dialog.add_button(tr(lang, 'add_date_confirm'), Gtk.ResponseType.OK)
@@ -1313,34 +1544,53 @@ class SettingsWindow(Gtk.Window):
                 yr, mo, dy = cal.get_date()
                 iso = datetime.date(yr, mo + 1, dy).isoformat()
                 if iso not in self._draft_skipped_dates:
-                    self._draft_skipped_dates = sorted([*self._draft_skipped_dates, iso])
-                    self._refresh_goals_ui()
+                    allowed, reason, min_days, hrs = self._check_can_add_off_day(add_skipped_date=iso)
+                    if not allowed:
+                        self._goals_transient_warning = self._format_off_limit_message(reason, min_days, hrs)
+                        self._refresh_goals_ui()
+                    else:
+                        self._draft_skipped_dates = sorted([*self._draft_skipped_dates, iso])
+                        self._goals_transient_warning = ''
+                        self._refresh_goals_ui()
         finally:
             dialog.destroy()
             self._date_dialog_open = False
 
     def _remove_skipped_date(self, iso_date: str) -> None:
         self._draft_skipped_dates = [d for d in self._draft_skipped_dates if d != iso_date]
+        self._goals_transient_warning = ''
         self._refresh_goals_ui()
 
-    def _compute_goals_summary(self) -> Tuple[int, float, float]:
+    def _compute_goals_plan(self) -> AutoDailyPlan:
         cfg = self.config_service.config
-        working_days, rem_h, _today_is_off = compute_period_remaining_summary(
+        return compute_auto_daily_plan(
             local=self._local_snapshot,
             linked=self._linked_state,
             fallback_target_hours=cfg.period_target_hours,
             off_weekdays=self._draft_off_weekdays,
             skipped_dates=self._draft_skipped_dates,
             skip_off_days_in_period=self.skip_off_in_period_switch.get_active(),
+            manual_daily_targets=self._draft_day_targets,
         )
-        per_day_h = (rem_h / max(1, working_days)) if working_days > 0 else 0.0
-        return (working_days, rem_h, per_day_h)
 
     def _refresh_goals_ui(self) -> None:
         lang = self._lang()
-        self._style_segmented_buttons(self._target_mode_buttons, 'manual' if self._draft_manual_enabled else 'auto')
-        working_days, rem_h, per_day_h = self._compute_goals_summary()
-        auto_min = max(MIN_MANUAL_DAILY_TARGET_MINUTES, int(round(per_day_h * 60.0)))
+        plan = self._compute_goals_plan()
+        working_days = plan.working_days
+        rem_h = plan.remaining_period_hours
+        per_day_h = plan.auto_per_day_hours
+        auto_min = max(0, int(round(per_day_h * 60.0)))
+
+        if self._draft_manual_enabled or self._draft_day_targets:
+            self.reset_all_auto_btn.show()
+        else:
+            self.reset_all_auto_btn.hide()
+
+        # Display computed auto_min in default_target_stepper when in Auto mode
+        if not self._draft_manual_enabled:
+            self.default_target_stepper.set_minutes(auto_min, notify=False, allow_zero=True)
+        else:
+            self.default_target_stepper.set_minutes(self._draft_default_target_min, notify=False)
 
         for wd, (btn, name_lbl, val_lbl, dot_lbl) in self._goal_day_tiles.items():
             is_off = wd in self._draft_off_weekdays
@@ -1351,8 +1601,16 @@ class SettingsWindow(Gtk.Window):
             name_lbl.set_text(tr(lang, f'wd_short_{wd}'))
             val_lbl.set_text(tr(lang, 'day_tile_off') if is_off else _format_tile_hm(eff_min))
             dot_lbl.set_text('•' if (has_override and not is_off) else ' ')
+            if is_off:
+                btn.set_tooltip_text(tr(lang, 'day_tile_tip_off'))
+            elif has_override:
+                btn.set_tooltip_text(tr(lang, 'day_tile_tip_pinned'))
+            elif self._draft_manual_enabled:
+                btn.set_tooltip_text(tr(lang, 'day_tile_tip_manual_default'))
+            else:
+                btn.set_tooltip_text(tr(lang, 'day_tile_tip_auto'))
             ctx = btn.get_style_context()
-            if wd == self._selected_goal_wd:
+            if self._selected_goal_wd is not None and wd == self._selected_goal_wd:
                 ctx.add_class('selected')
             else:
                 ctx.remove_class('selected')
@@ -1362,17 +1620,44 @@ class SettingsWindow(Gtk.Window):
                 ctx.remove_class('off')
 
         sel_wd = self._selected_goal_wd
-        sel_off = sel_wd in self._draft_off_weekdays
-        sel_min = self._draft_day_targets.get(sel_wd, self._draft_default_target_min)
-        self.selected_day_target_lbl.set_text(tr(lang, 'day_target_fmt', day=tr(lang, f'wd_full_{sel_wd}')))
+        sel_off = False
+        can_off = True
+        off_reason = ''
+        off_min_days = 0
+        off_hrs = 0.0
 
-        self._syncing_day_controls = True
-        try:
-            self.day_target_stepper.set_minutes(sel_min, notify=False)
-            self.day_target_stepper.set_sensitive(not sel_off)
-            self.day_off_switch.set_active(sel_off)
-        finally:
-            self._syncing_day_controls = False
+        if sel_wd is None:
+            self.goals_tap_hint_lbl.show()
+            self.day_editor_revealer.set_reveal_child(False)
+        else:
+            self.goals_tap_hint_lbl.hide()
+            self.day_editor_revealer.set_reveal_child(True)
+            sel_off = sel_wd in self._draft_off_weekdays
+            fallback_min = self._draft_default_target_min if self._draft_manual_enabled else auto_min
+            sel_min = self._draft_day_targets.get(sel_wd, fallback_min)
+            self.selected_day_target_lbl.set_text(tr(lang, 'day_target_fmt', day=tr(lang, f'wd_full_{sel_wd}')))
+
+            if not sel_off:
+                can_off, off_reason, off_min_days, off_hrs = self._check_can_add_off_day(add_weekday=sel_wd)
+
+            self._syncing_day_controls = True
+            try:
+                self.day_target_stepper.set_minutes(
+                    sel_min,
+                    notify=False,
+                    allow_zero=(not self._draft_manual_enabled and sel_wd not in self._draft_day_targets),
+                )
+                self.day_target_stepper.set_sensitive(not sel_off)
+                self.day_off_switch.set_active(sel_off)
+                self.day_off_switch.set_sensitive(sel_off or can_off)
+                if not sel_off and not can_off:
+                    self.day_off_switch.set_tooltip_text(
+                        self._format_off_limit_message(off_reason, off_min_days, off_hrs)
+                    )
+                else:
+                    self.day_off_switch.set_tooltip_text('')
+            finally:
+                self._syncing_day_controls = False
 
         # Weekly off-day chips
         for child in self.weekly_off_chips_box.get_children():
@@ -1381,7 +1666,14 @@ class SettingsWindow(Gtk.Window):
             for wd in sorted(self._draft_off_weekdays):
                 chip = Gtk.Button(label=f"{tr(lang, f'wd_short_{wd}')} ×")
                 chip.get_style_context().add_class('xattendo-date-chip')
-                chip.connect('clicked', lambda _b, w=wd: (self._draft_off_weekdays.discard(w), self._refresh_goals_ui()))
+                chip.connect(
+                    'clicked',
+                    lambda _b, w=wd: (
+                        self._draft_off_weekdays.discard(w),
+                        setattr(self, '_goals_transient_warning', ''),
+                        self._refresh_goals_ui(),
+                    ),
+                )
                 self.weekly_off_chips_box.pack_start(chip, False, False, 0)
         else:
             none_lbl = Gtk.Label(label=tr(lang, 'none_label'))
@@ -1404,15 +1696,55 @@ class SettingsWindow(Gtk.Window):
             self.one_off_chips_box.pack_start(chip, False, False, 0)
         self.one_off_chips_box.show_all()
 
-        self.goals_summary_lbl.set_text(
-            tr(
+        # Off-days disclosure summary (e.g. "Sat, Sun · 2 dates")
+        sum_parts = []
+        if self._draft_off_weekdays:
+            sum_parts.append(', '.join(tr(lang, f'wd_short_{wd}') for wd in sorted(self._draft_off_weekdays)))
+        if self._draft_skipped_dates:
+            n_dates = len(self._draft_skipped_dates)
+            d_key = 'dates_count_one' if n_dates == 1 else 'dates_count_many'
+            sum_parts.append(tr(lang, d_key, count=n_dates))
+        self.off_days_summary_lbl.set_text(' · '.join(sum_parts) if sum_parts else tr(lang, 'none_label'))
+
+        if not self._draft_manual_enabled and plan.pinned_weekdays and plan.unpinned_remaining_days == 0:
+            summary_txt = tr(
                 lang,
-                'goals_period_summary_fmt',
+                'goals_period_compact_all_pinned_fmt',
+                days=working_days,
+                left=format_compact_hours(rem_h * 3600.0),
+                planned=format_compact_hours(plan.pinned_remaining_hours * 3600.0),
+            )
+        else:
+            summary_txt = tr(
+                lang,
+                'goals_period_compact_fmt',
                 days=working_days,
                 left=format_compact_hours(rem_h * 3600.0),
                 per_day=format_compact_hours(per_day_h * 3600.0),
             )
+        self.goals_summary_lbl.set_text(summary_txt)
+
+        show_summary_warn = (not self._draft_manual_enabled and plan.exceeds_24h) or (
+            working_days == 0 and rem_h > 0.0
         )
+        sum_ctx = self.goals_summary_lbl.get_style_context()
+        if show_summary_warn:
+            sum_ctx.add_class('warning')
+        else:
+            sum_ctx.remove_class('warning')
+
+        warn_msg = self._goals_transient_warning
+        if not warn_msg and not self._draft_manual_enabled and plan.exceeds_24h:
+            warn_msg = tr(lang, 'goals_auto_exceeds_24h_fmt', per_day=format_compact_hours(per_day_h * 3600.0))
+        elif not warn_msg and sel_wd is not None and not sel_off and not can_off:
+            warn_msg = self._format_off_limit_message(off_reason, off_min_days, off_hrs)
+
+        if warn_msg:
+            self.goals_limit_lbl.set_text(warn_msg)
+            self.goals_limit_lbl.show()
+        else:
+            self.goals_limit_lbl.set_text('')
+            self.goals_limit_lbl.hide()
 
     def _on_idle_time_changed(self, _spin: Gtk.SpinButton) -> None:
         if self._syncing_idle_time:
@@ -1432,12 +1764,32 @@ class SettingsWindow(Gtk.Window):
                     self.idle_sec_spin.set_value(MIN_IDLE_FLASH_SECONDS)
         finally:
             self._syncing_idle_time = False
+            self._refresh_trigger_summary()
 
     def _on_idle_flash_toggled(self, sw: Gtk.Switch, _pspec) -> None:
         active = sw.get_active()
-        self.idle_flash_controls_box.set_sensitive(active)
+        self.idle_flash_revealer.set_reveal_child(active)
         self.overlay_card.set_sensitive(active)
         self.sound_card.set_sensitive(active)
+
+    def _on_sound_toggled(self, sw: Gtk.Switch, _pspec) -> None:
+        active = sw.get_active()
+        self.sound_controls_revealer.set_reveal_child(active)
+        self._refresh_sound_status_ui(active)
+
+    def _refresh_sound_status_ui(self, active: bool) -> None:
+        lang = self._lang()
+        ctx = self.sound_status_lbl.get_style_context()
+        if active:
+            ctx.remove_class('xattendo-hint')
+            ctx.add_class('xattendo-badge-on')
+            self.sound_status_lbl.set_text(tr(lang, 'sound_on_badge'))
+            self.sound_hint_lbl.hide()
+        else:
+            ctx.remove_class('xattendo-badge-on')
+            ctx.add_class('xattendo-hint')
+            self.sound_status_lbl.set_text(tr(lang, 'off_by_default_badge'))
+            self.sound_hint_lbl.show()
 
     @staticmethod
     def _make_color_dot(hex_color: str) -> Gtk.DrawingArea:
@@ -1483,7 +1835,10 @@ class SettingsWindow(Gtk.Window):
         self._refresh_overlay_preview()
 
     def _on_custom_color_clicked(self, _btn: Gtk.Button) -> None:
-        dialog = Gtk.ColorChooserDialog(title=tr(self._lang(), 'idle_color_dialog_title'), parent=self)
+        dialog = Gtk.ColorChooserDialog(
+            title=tr(self._lang(), 'idle_color_dialog_title'),
+            parent=self._get_parent_window(),
+        )
         dialog.set_use_alpha(False)
         rgba = Gdk.RGBA()
         rgba.parse(self._draft_overlay_color)
@@ -1505,6 +1860,7 @@ class SettingsWindow(Gtk.Window):
     def _on_opacity_changed(self, scale: Gtk.Scale) -> None:
         pct = int(round(scale.get_value()))
         self.idle_opacity_val_lbl.set_text(f'{pct}%')
+        self._refresh_overlay_more_summary()
         self._refresh_overlay_preview()
 
     def _on_overlay_size_changed(self, _scale: Gtk.Scale) -> None:
@@ -1516,6 +1872,7 @@ class SettingsWindow(Gtk.Window):
         matched_key = next((k for k, p in OVERLAY_SIZE_PRESETS if p == pct), None)
         self._style_segmented_buttons(self._overlay_size_preset_buttons, matched_key)
         is_partial = pct < MAX_IDLE_OVERLAY_SIZE_PCT
+        self.overlay_position_revealer.set_reveal_child(is_partial)
         self.overlay_pos_row.set_sensitive(is_partial)
         self.overlay_drag_hint_lbl.set_sensitive(is_partial)
         self._refresh_overlay_preview()
@@ -1589,12 +1946,14 @@ class SettingsWindow(Gtk.Window):
             self.on_test_sound(vol, self._draft_sound_preset)
 
     def _on_reload_clicked(self, _btn: Gtk.Button) -> None:
-        self.hide()
+        if self.on_hide_host is not None:
+            self.on_hide_host()
         if self.on_reload_app:
             self.on_reload_app()
 
     def _on_quit_clicked(self, _btn: Gtk.Button) -> None:
-        self.hide()
+        if self.on_hide_host is not None:
+            self.on_hide_host()
         if self.on_quit_app:
             self.on_quit_app()
         else:
@@ -1640,6 +1999,7 @@ class SettingsWindow(Gtk.Window):
             self.refresh_combo.append(str(sec), tr(lang, f'sync_opt_{sec}'))
         if not self.refresh_combo.set_active_id(prev_id):
             self.refresh_combo.set_active_id(str(DEFAULT_REFRESH_INTERVAL))
+        self._refresh_acc_sync_summary()
 
     def _repopulate_sound_combo(self, lang: str, selected_id: Optional[str] = None) -> None:
         prev_id = selected_id or self._draft_sound_preset or DEFAULT_SOUND_PRESET
@@ -1661,7 +2021,6 @@ class SettingsWindow(Gtk.Window):
             self.period_day_row2,
             self.default_target_stepper,
             self.day_target_stepper,
-            self.target_mode_seg,
             self.goal_days_row,
             self.almost_spin,
             self.idle_time_inputs_box,
@@ -1678,9 +2037,8 @@ class SettingsWindow(Gtk.Window):
         ]
         apply_rtl_layout(self, is_rtl(norm), ltr_widgets=ltr_keep)
 
-        self.set_title(tr(norm, 'settings_win_title'))
         self.header_title_lbl.set_text(tr(norm, 'widget_settings'))
-        self.header_sub_lbl.set_text(tr(norm, 'settings_subtitle'))
+        self.header_sub_lbl.set_text(tr(norm, f'settings_sub_{self._active_tab}'))
 
         for tid in ('general', 'goals', 'alerts', 'about'):
             self._tab_buttons[tid].set_label(tr(norm, f'settings_tab_{tid}'))
@@ -1688,9 +2046,12 @@ class SettingsWindow(Gtk.Window):
         # General
         self.acc_sec_title.set_text(tr(norm, 'accounts_title').upper())
         self.sync_now_btn.set_label(f"↻  {tr(norm, 'sync_now_btn')}")
-        self.web_login_btn.set_label(tr(norm, 'sign_in_short'))
+        self.acc_sync_title_lbl.set_text(tr(norm, 'sign_in_auto_sync_label'))
+        self.web_login_btn.set_label(tr(norm, 'web_login_btn'))
         self.refresh_int_lbl.set_text(tr(norm, 'auto_sync_every'))
         self._repopulate_refresh_combo(norm)
+        self.acc_adv_title_lbl.set_text(tr(norm, 'browser_cookies_more'))
+        self.acc_adv_summary_lbl.set_text('')
         self.browser_lbl.set_text(tr(norm, 'browser_pref_label'))
         for b in VALID_BROWSERS:
             self._browser_buttons[b].set_label(tr(norm, f'browser_{b}'))
@@ -1709,39 +2070,35 @@ class SettingsWindow(Gtk.Window):
         self.topbar_sec_title.set_text(tr(norm, 'sec_top_bar'))
         self.topbar_mode_lbl.set_text(tr(norm, 'dock_top_bar'))
         self.pin_pos_lbl.set_text(tr(norm, 'pin_position_toggle'))
-        self.show_pill_eta_lbl.set_text(tr(norm, 'show_pill_eta_toggle'))
+        self.show_pill_eta_lbl.set_text(tr(norm, 'show_pill_eta_short'))
         self.notif_lbl.set_text(tr(norm, 'desktop_notifications'))
+        self.display_adv_title_lbl.set_text(tr(norm, 'advanced_toggle'))
+        self.display_adv_summary_lbl.set_text(tr(norm, 'display_adv_summary'))
         self.bar_pos_lbl.set_text(tr(norm, 'bar_position_label'))
         self._preset_buttons['left'].set_label(tr(norm, 'preset_left'))
         self._preset_buttons['center_right'].set_label(tr(norm, 'preset_center_right'))
         self._preset_buttons['right'].set_label(tr(norm, 'preset_right'))
         self.pill_mode_lbl.set_text(tr(norm, 'pill_display_short'))
         self._mode_buttons['hms'].set_label(tr(norm, 'mode_hms'))
-        self._mode_buttons['hours'].set_label(tr(norm, 'mode_hours'))
+        self._mode_buttons['hours'].set_label(tr(norm, 'mode_hours_short'))
         self._mode_buttons['period_pct'].set_label(tr(norm, 'mode_period_pct'))
         self.goal_notify_lbl.set_text(tr(norm, 'goal_reached_notify'))
         self.almost_lbl.set_text(tr(norm, 'almost_goal_toggle'))
         self.almost_min_lbl.set_text(tr(norm, 'minutes_before_goal'))
         self.min_unit_lbl.set_text(tr(norm, 'min_short'))
 
-        adv_text = tr(norm, 'advanced_toggle')
-        self._set_expander_label(self.acc_adv_btn, self.acc_adv_revealer, adv_text)
-        self._set_expander_label(self.notif_adv_btn, self.notif_adv_revealer, adv_text)
-
         # Goals
         self.daily_target_sec_lbl.set_text(tr(norm, 'daily_target_sec'))
-        self.per_day_badge_lbl.set_text(tr(norm, 'per_day_override_badge'))
+        self.reset_all_auto_btn.set_label(tr(norm, 'reset_to_auto'))
         self.default_target_lbl.set_text(tr(norm, 'default_target_label'))
-        self.default_target_sub_lbl.set_text(tr(norm, 'default_target_sub'))
-        self.target_mode_lbl.set_text(tr(norm, 'mode_label'))
-        self._target_mode_buttons['auto'].set_label(tr(norm, 'mode_auto'))
-        self._target_mode_buttons['manual'].set_label(tr(norm, 'mode_manual'))
+        self.default_target_sub_lbl.set_text(tr(norm, 'default_target_applies_sub'))
+        self.goals_tap_hint_lbl.set_text(tr(norm, 'goals_tap_day_hint'))
         self.day_off_lbl.set_text(tr(norm, 'day_off_skip_this'))
         self.copy_workdays_btn.set_label(tr(norm, 'copy_to_workdays'))
         self.reset_auto_btn.set_label(tr(norm, 'reset_to_auto'))
         self.off_days_sec_lbl.set_text(tr(norm, 'off_days_sec'))
+        self.off_days_title_lbl.set_text(tr(norm, 'off_days_holidays_label'))
         self.weekly_off_lbl.set_text(tr(norm, 'weekly_off_days_label'))
-        self.weekly_off_sub_lbl.set_text(tr(norm, 'weekly_off_days_sub'))
         self.skip_off_period_lbl.set_text(tr(norm, 'skip_off_in_period_label'))
         self.skip_off_period_sub_lbl.set_text(tr(norm, 'skip_off_in_period_sub'))
         self.silence_idle_off_lbl.set_text(tr(norm, 'silence_idle_off_days_label'))
@@ -1752,16 +2109,19 @@ class SettingsWindow(Gtk.Window):
         # Alerts
         self.prelock_sec_lbl.set_text(tr(norm, 'pre_lock_sec'))
         self.idle_flash_lbl.set_text(tr(norm, 'flash_before_lock_label'))
-        self.idle_flash_hint_lbl.set_text(tr(norm, 'flash_before_lock_sub'))
+        self.idle_trigger_title_lbl.set_text(tr(norm, 'idle_flash_after'))
         self.idle_after_lbl.set_text(tr(norm, 'idle_flash_after'))
         self.idle_min_unit_lbl.set_text(tr(norm, 'min_unit_short'))
         self.idle_sec_unit_lbl.set_text(tr(norm, 'sec_short'))
+        self._refresh_trigger_summary()
+
         self.overlay_sec_lbl.set_text(tr(norm, 'screen_overlay_sec'))
-        self.idle_overlay_lbl.set_text(tr(norm, 'idle_overlay_toggle'))
+        self.idle_overlay_lbl.set_text(tr(norm, 'idle_overlay_short'))
         self.idle_size_lbl.set_text(tr(norm, 'overlay_size_label'))
         for key, _pct in OVERLAY_SIZE_PRESETS:
             self._overlay_size_preset_buttons[key].set_label(tr(norm, f'overlay_size_{key}'))
-        self.overlay_custom_lbl.set_text(tr(norm, 'overlay_custom_label'))
+        self.overlay_more_title_lbl.set_text(tr(norm, 'more_options_label'))
+        self.overlay_custom_lbl.set_text(tr(norm, 'overlay_custom_size_label'))
         self.overlay_drag_hint_lbl.set_text(tr(norm, 'overlay_drag_hint'))
         self.overlay_pos_lbl.set_text(tr(norm, 'overlay_position_label'))
         self._overlay_pos_buttons['center'].set_label(tr(norm, 'overlay_pos_center'))
@@ -1769,22 +2129,18 @@ class SettingsWindow(Gtk.Window):
         self.idle_custom_color_lbl.set_text(tr(norm, 'idle_overlay_custom_color'))
         self.idle_opacity_lbl.set_text(tr(norm, 'idle_overlay_opacity'))
         self.idle_preview_btn.set_label(tr(norm, 'idle_overlay_preview'))
+        self._refresh_overlay_more_summary()
 
         self.sound_sec_lbl.set_text(tr(norm, 'sound_sec'))
-        self.sound_off_default_lbl.set_text(tr(norm, 'off_by_default_badge'))
         self.sound_lbl.set_text(tr(norm, 'play_sound_alert_label'))
-        self.sound_hint_lbl.set_text(tr(norm, 'play_sound_alert_sub'))
+        self.sound_hint_lbl.set_text(tr(norm, 'sound_off_hint'))
         self.sound_preset_lbl.set_text(tr(norm, 'sound_preset_label'))
         self._repopulate_sound_combo(norm, self._draft_sound_preset)
         self.sound_test_btn.set_label(f"▶  {tr(norm, 'sound_test_btn')}")
         self.sound_vol_lbl.set_text(tr(norm, 'sound_volume_label'))
+        self._refresh_sound_status_ui(self.sound_switch.get_active())
 
         # About
-        self.app_sec_lbl.set_text(tr(norm, 'app_sec'))
-        self.guide_btn.set_label(tr(norm, 'open_guide_btn'))
-        self.reset_pos_btn.set_label(tr(norm, 'reset_position'))
-        self.reload_app_btn.set_label(tr(norm, 'reload_app'))
-        self.quit_app_btn.set_label(tr(norm, 'quit_app'))
         self.version_sec_lbl.set_text(tr(norm, 'version_sec'))
         if self._pending_update_ver:
             self.update_status_lbl.set_text(tr(norm, 'update_available_lbl', version=self._pending_update_ver))
@@ -1795,6 +2151,14 @@ class SettingsWindow(Gtk.Window):
         self.creator_sec_lbl.set_text(tr(norm, 'creator_sec'))
         self.author_role_badge.set_text(tr(norm, 'author_role_badge'))
         self.author_github_lbl.set_text(tr(norm, 'github_repo_btn'))
+
+        self.app_sec_lbl.set_text(tr(norm, 'app_sec'))
+        self.about_maint_title_lbl.set_text(tr(norm, 'maintenance_label'))
+        self.about_maint_summary_lbl.set_text(tr(norm, 'maintenance_summary'))
+        self.guide_btn.set_label(tr(norm, 'open_guide_btn'))
+        self.reset_pos_btn.set_label(tr(norm, 'reset_position'))
+        self.reload_app_btn.set_label(tr(norm, 'reload_app'))
+        self.quit_app_btn.set_label(tr(norm, 'quit_app'))
 
         self.cancel_btn.set_label(tr(norm, 'cancel'))
         self.save_btn.set_label(tr(norm, 'save'))
@@ -1841,6 +2205,10 @@ class SettingsWindow(Gtk.Window):
             self.update_status_lbl.set_text(tr(lang, 'update_failed', msg=msg))
         return False
 
+    def _collapse_all_disclosures(self) -> None:
+        for btn, chev_lbl, revealer in self._disclosures:
+            self._set_disclosure_open(btn, chev_lbl, revealer, False)
+
     def _sync_from_config(self) -> None:
         cfg = self.config_service.config
         self.top_bar_switch.set_active(cfg.top_bar_mode)
@@ -1860,7 +2228,8 @@ class SettingsWindow(Gtk.Window):
         self._draft_skipped_dates = list(cfg.skipped_dates)
         self.skip_off_in_period_switch.set_active(cfg.skip_off_days_in_period)
         self.silence_idle_off_days_switch.set_active(cfg.silence_idle_on_off_days)
-        self._selected_goal_wd = campus_today().weekday()
+        self._selected_goal_wd = None
+        self._goals_transient_warning = ''
 
         # Alerts draft
         self.idle_flash_switch.set_active(cfg.idle_flash_enabled)
@@ -1873,6 +2242,7 @@ class SettingsWindow(Gtk.Window):
             self.idle_sec_spin.set_value(secs)
         finally:
             self._syncing_idle_time = False
+
         self.idle_overlay_switch.set_active(cfg.idle_overlay_enabled)
         self._draft_overlay_pos_x = cfg.idle_overlay_pos_x
         self._draft_overlay_pos_y = cfg.idle_overlay_pos_y
@@ -1882,26 +2252,34 @@ class SettingsWindow(Gtk.Window):
         self.idle_opacity_val_lbl.set_text(f'{pct}%')
         self.idle_overlay_size_scale.set_value(cfg.idle_overlay_size_pct)
         self._refresh_overlay_pos_buttons()
-        self.idle_flash_controls_box.set_sensitive(cfg.idle_flash_enabled)
+
+        self.idle_flash_revealer.set_reveal_child(cfg.idle_flash_enabled)
         self.overlay_card.set_sensitive(cfg.idle_flash_enabled)
         self.sound_card.set_sensitive(cfg.idle_flash_enabled)
-        self.idle_overlay_style_box.set_sensitive(cfg.idle_overlay_enabled)
+        self.overlay_controls_revealer.set_reveal_child(cfg.idle_overlay_enabled)
 
         self._draft_sound_preset = cfg.sound_preset if cfg.sound_preset in VALID_SOUND_PRESETS else DEFAULT_SOUND_PRESET
         self.sound_switch.set_active(cfg.sound_enabled)
         self.sound_volume_scale.set_value(cfg.sound_volume)
         self.sound_volume_val_lbl.set_text(f'{cfg.sound_volume}%')
-        self.sound_controls_box.set_sensitive(cfg.sound_enabled)
+        self.sound_controls_revealer.set_reveal_child(cfg.sound_enabled)
 
         closest = min(SYNC_INTERVAL_OPTIONS, key=lambda s: abs(s - cfg.refresh_interval_seconds))
         self.apply_language(cfg.language)
         self.refresh_combo.set_active_id(str(closest))
+        self._refresh_acc_sync_summary()
         self._on_overlay_size_changed(self.idle_overlay_size_scale)
         self.notif_switch.set_active(cfg.notifications_enabled)
         self.goal_notify_switch.set_active(cfg.goal_reached_notify)
         self.almost_switch.set_active(cfg.almost_goal_enabled)
         self.almost_spin.set_value(cfg.almost_goal_minutes)
         self.almost_spin.set_sensitive(cfg.almost_goal_enabled)
+        self._sync_notif_sensitivity()
+        self._collapse_all_disclosures()
+
+    def _on_cancel_clicked(self, _btn: Gtk.Button) -> None:
+        if self.on_close_panel is not None:
+            self.on_close_panel()
 
     def _on_save_clicked(self, _btn: Gtk.Button) -> None:
         cfg = self.config_service.config
@@ -1913,16 +2291,27 @@ class SettingsWindow(Gtk.Window):
 
         # Goals
         cfg.manual_daily_target_enabled = bool(self._draft_manual_enabled)
-        cfg.manual_daily_target_minutes = max(
-            MIN_MANUAL_DAILY_TARGET_MINUTES,
-            min(MAX_MANUAL_DAILY_TARGET_MINUTES, self.default_target_stepper.get_minutes()),
-        )
+        if self._draft_manual_enabled:
+            cfg.manual_daily_target_minutes = max(
+                MIN_MANUAL_DAILY_TARGET_MINUTES,
+                min(MAX_MANUAL_DAILY_TARGET_MINUTES, self.default_target_stepper.get_minutes()),
+            )
+        else:
+            cfg.manual_daily_target_minutes = max(
+                MIN_MANUAL_DAILY_TARGET_MINUTES,
+                min(MAX_MANUAL_DAILY_TARGET_MINUTES, self._draft_default_target_min),
+            )
         cfg.manual_daily_targets = {
             wd: max(MIN_MANUAL_DAILY_TARGET_MINUTES, min(MAX_MANUAL_DAILY_TARGET_MINUTES, val))
             for wd, val in sorted(self._draft_day_targets.items())
             if 0 <= wd <= 6
         }
-        cfg.off_weekdays = sorted(self._draft_off_weekdays)
+        effective_target_h = (
+            float(self._linked_state.target_hours)
+            if self._linked_state and self._linked_state.target_hours and self._linked_state.target_hours > 0
+            else float(cfg.period_target_hours)
+        )
+        cfg.off_weekdays = sorted(self._draft_off_weekdays)[:max_weekly_off_days(effective_target_h)]
         cfg.skipped_dates = sorted(set(self._draft_skipped_dates))
         cfg.skip_off_days_in_period = self.skip_off_in_period_switch.get_active()
         cfg.silence_idle_on_off_days = self.silence_idle_off_days_switch.get_active()
@@ -1965,16 +2354,20 @@ class SettingsWindow(Gtk.Window):
         cfg.almost_goal_enabled = self.almost_switch.get_active()
         cfg.almost_goal_minutes = int(self.almost_spin.get_value())
 
-        self.hide()
         if cfg.top_bar_mode != prev_top_bar_mode and self.on_top_bar_mode_changed:
+            if self.on_hide_host is not None:
+                self.on_hide_host()
             self.config_service.save(notify=False)
             GLib.idle_add(self.on_top_bar_mode_changed, cfg.top_bar_mode)
         else:
             self.config_service.save(notify=True)
             self.on_sync_accounts()
+            if self.on_close_panel is not None:
+                self.on_close_panel()
 
     def _on_guide_clicked(self, _btn: Gtk.Button) -> None:
-        self.hide()
+        if self.on_hide_host is not None:
+            self.on_hide_host()
         if self.on_open_guide:
             self.on_open_guide()
 
@@ -2009,45 +2402,7 @@ class SettingsWindow(Gtk.Window):
             or (bool(self._is_child_modal_open()) if self._is_child_modal_open else False)
         )
 
-    def contains_screen_point(self, lx: int, ly: int) -> bool:
-        if not self.get_visible():
-            return False
-        gdk_win = self.get_window()
-        if gdk_win is not None:
-            rect = gdk_win.get_frame_extents()
-            return (rect.x <= lx <= rect.x + rect.width) and (rect.y <= ly <= rect.y + rect.height)
-        px, py = self.get_position()
-        pw, ph = self.get_size()
-        return (px <= lx <= px + pw) and (py <= ly <= py + ph)
-
-    def _on_focus_out(self, _widget, _event) -> bool:
-        if not self.get_visible() or self.is_modal_open or (time.monotonic() - self._opened_at) < 0.20:
-            return False
-        display = Gdk.Display.get_default()
-        if display is not None:
-            seat = display.get_default_seat()
-            pointer = seat.get_pointer() if seat is not None else None
-            if pointer is not None:
-                _screen, px, py = pointer.get_position()
-                if self.contains_screen_point(px, py):
-                    return False
-        self.close_window()
-        return False
-
-    def _on_key_press(self, _widget, event) -> bool:
-        if event.keyval == Gdk.KEY_Escape:
-            self.close_window()
-            return True
-        return False
-
-    def _on_delete(self, _widget, _event) -> bool:
-        self.close_window()
-        return True
-
-    def close_window(self) -> None:
-        self.hide()
-
-    def open_window(
+    def sync_and_reset(
         self,
         linked: Optional[LinkedAccountsState] = None,
         local: Optional[LocalTrackerSnapshot] = None,
@@ -2056,7 +2411,35 @@ class SettingsWindow(Gtk.Window):
             self._linked_state = linked
         if local is not None:
             self._local_snapshot = local
-        self._opened_at = time.monotonic()
         self._sync_from_config()
-        self.show_all()
-        self.present_with_time(Gtk.get_current_event_time() or Gdk.CURRENT_TIME)
+        self._refresh_goals_ui()
+        self._refresh_sound_status_ui(self.sound_switch.get_active())
+
+    def get_visible(self) -> bool:
+        if self._host_visible_cb is not None:
+            return self._host_visible_cb()
+        return super().get_visible()
+
+    def contains_screen_point(self, lx: int, ly: int) -> bool:
+        if self._host_contains_cb is not None:
+            return self._host_contains_cb(lx, ly)
+        return False
+
+    def close_window(self) -> None:
+        if self._host_close_cb is not None:
+            self._host_close_cb()
+        elif self.on_close_panel is not None:
+            self.on_close_panel()
+
+    def open_window(
+        self,
+        linked: Optional[LinkedAccountsState] = None,
+        local: Optional[LocalTrackerSnapshot] = None,
+    ) -> None:
+        if self._host_open_cb is not None:
+            self._host_open_cb(linked, local)
+        else:
+            self.sync_and_reset(linked=linked, local=local)
+
+
+SettingsWindow = SettingsPanel
