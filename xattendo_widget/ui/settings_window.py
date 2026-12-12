@@ -1,6 +1,7 @@
 """4-tab Widget Settings window (General | Goals | Alerts | About) with progressive disclosure."""
 
 import datetime
+import math
 import time
 from typing import Callable, Dict, List, Optional, Set, Tuple
 
@@ -24,6 +25,7 @@ from xattendo_widget.constants import (
     DEFAULT_IDLE_OVERLAY_POS_Y,
     DEFAULT_IDLE_OVERLAY_SIZE_PCT,
     DEFAULT_MANUAL_DAILY_TARGET_MINUTES,
+    DEFAULT_PERIOD_TARGET_HOURS,
     DEFAULT_REFRESH_INTERVAL,
     DEFAULT_SOUND_PRESET,
     DEFAULT_SOUND_VOLUME,
@@ -34,11 +36,13 @@ from xattendo_widget.constants import (
     MAX_IDLE_OVERLAY_OPACITY,
     MAX_IDLE_OVERLAY_SIZE_PCT,
     MAX_MANUAL_DAILY_TARGET_MINUTES,
+    MAX_PERIOD_TARGET_HOURS,
     MAX_SOUND_VOLUME,
     MIN_IDLE_FLASH_SECONDS,
     MIN_IDLE_OVERLAY_OPACITY,
     MIN_IDLE_OVERLAY_SIZE_PCT,
     MIN_MANUAL_DAILY_TARGET_MINUTES,
+    MIN_PERIOD_TARGET_HOURS,
     MIN_SOUND_VOLUME,
     OVERLAY_POSITION_PRESETS,
     OVERLAY_SIZE_PRESETS,
@@ -47,15 +51,17 @@ from xattendo_widget.constants import (
 from xattendo_widget.core.calculator import (
     campus_today,
     can_add_off_day,
-    compute_auto_daily_plan,
+    compute_effective_today_metrics,
+    compute_period_goals_plan,
     format_compact_hours,
     max_weekly_off_days,
 )
 from xattendo_widget.i18n import is_rtl, normalize_lang, tr
 from xattendo_widget.models import (
-    AutoDailyPlan,
     LinkedAccountsState,
     LocalTrackerSnapshot,
+    PeriodDaySlot,
+    PeriodGoalsPlan,
     VALID_BROWSERS,
     VALID_PILL_MODES,
     normalize_hex_color,
@@ -63,7 +69,7 @@ from xattendo_widget.models import (
 )
 from xattendo_widget.services.config_service import ConfigService
 from xattendo_widget.services.update_service import UpdateService
-from xattendo_widget.ui.ring_widget import CircularAvatar, HeaderIcon, OverlaySizePreview
+from xattendo_widget.ui.ring_widget import CircularAvatar, GoalPlanProgressBar, HeaderIcon, OverlaySizePreview
 from xattendo_widget.ui.styles import apply_rtl_layout
 
 SYNC_INTERVAL_OPTIONS = (30, 60, 120, 300, 600)
@@ -79,26 +85,43 @@ def _format_tile_hm(minutes: int) -> str:
     return f'{hrs}h {mins:02d}'
 
 
+def _format_hm_padded(seconds: float) -> str:
+    total_min = max(0, int(round(float(seconds) / 60.0)))
+    hrs, mins = divmod(total_min, 60)
+    return f'{hrs}h {mins:02d}m'
+
+
+def _format_hours_compact_min(minutes: int) -> str:
+    hrs, mins = divmod(max(0, int(minutes)), 60)
+    return f'{hrs}h' if mins == 0 else f'{hrs}h {mins:02d}m'
+
+
 class DurationStepper(Gtk.Box):
-    """Compact '- HH:MM +' stepper widget for daily target duration."""
+    """Compact '- HH:MM +' (or '- Xh +') stepper widget for target durations."""
 
     def __init__(
         self,
         initial_minutes: int = DEFAULT_MANUAL_DAILY_TARGET_MINUTES,
         step_minutes: int = 15,
         on_changed: Optional[Callable[[int], None]] = None,
+        min_minutes: int = MIN_MANUAL_DAILY_TARGET_MINUTES,
+        max_minutes: int = MAX_MANUAL_DAILY_TARGET_MINUTES,
+        format_mode: str = 'hm_colon',
     ) -> None:
         super().__init__(orientation=Gtk.Orientation.HORIZONTAL, spacing=2)
         self.get_style_context().add_class('xattendo-stepper')
         self._step = max(1, int(step_minutes))
-        self._minutes = max(MIN_MANUAL_DAILY_TARGET_MINUTES, min(MAX_MANUAL_DAILY_TARGET_MINUTES, int(initial_minutes)))
+        self._min_minutes = int(min_minutes)
+        self._max_minutes = max(self._min_minutes, int(max_minutes))
+        self._format_mode = format_mode
+        self._minutes = max(self._min_minutes, min(self._max_minutes, int(initial_minutes)))
         self._on_changed = on_changed
 
         self.minus_btn = Gtk.Button(label='−')
         self.minus_btn.get_style_context().add_class('xattendo-stepper-btn')
         self.minus_btn.connect('clicked', lambda *_: self._nudge(-self._step))
 
-        self.val_lbl = Gtk.Label(label=_format_hm_colon(self._minutes))
+        self.val_lbl = Gtk.Label(label=self._format_val(self._minutes))
         self.val_lbl.set_direction(Gtk.TextDirection.LTR)
         self.val_lbl.set_width_chars(5)
         self.val_lbl.get_style_context().add_class('xattendo-stepper-val')
@@ -111,6 +134,23 @@ class DurationStepper(Gtk.Box):
         self.pack_start(self.val_lbl, False, False, 0)
         self.pack_start(self.plus_btn, False, False, 0)
 
+    def _format_val(self, minutes: int) -> str:
+        if self._format_mode == 'hours_compact':
+            return _format_hours_compact_min(minutes)
+        return _format_hm_colon(minutes)
+
+    def set_bounds(self, min_minutes: int, max_minutes: int) -> None:
+        self._min_minutes = int(min_minutes)
+        self._max_minutes = max(self._min_minutes, int(max_minutes))
+        if self._minutes < self._min_minutes or self._minutes > self._max_minutes:
+            self.set_minutes(self._minutes, notify=False)
+        else:
+            self._sync_btn_sensitivity()
+
+    def _sync_btn_sensitivity(self) -> None:
+        self.minus_btn.set_sensitive(self._minutes > self._min_minutes)
+        self.plus_btn.set_sensitive(self._minutes < self._max_minutes)
+
     def get_minutes(self) -> int:
         return self._minutes
 
@@ -118,12 +158,14 @@ class DurationStepper(Gtk.Box):
         if allow_zero and int(minutes) <= 0:
             clamped = 0
         else:
-            clamped = max(MIN_MANUAL_DAILY_TARGET_MINUTES, min(MAX_MANUAL_DAILY_TARGET_MINUTES, int(minutes)))
-        if clamped != self._minutes or self.val_lbl.get_text() != _format_hm_colon(clamped):
+            clamped = max(self._min_minutes, min(self._max_minutes, int(minutes)))
+        formatted = self._format_val(clamped)
+        if clamped != self._minutes or self.val_lbl.get_text() != formatted:
             self._minutes = clamped
-            self.val_lbl.set_text(_format_hm_colon(clamped))
+            self.val_lbl.set_text(formatted)
             if notify and self._on_changed:
                 self._on_changed(self._minutes)
+        self._sync_btn_sensitivity()
 
     def _nudge(self, delta: int) -> None:
         self.set_minutes(self._minutes + delta, notify=True)
@@ -183,7 +225,9 @@ class SettingsPanel(Gtk.Box):
         self._mode_buttons: Dict[str, Gtk.Button] = {}
         self._browser_buttons: Dict[str, Gtk.Button] = {}
         self._period_day_buttons: Dict[Optional[int], Gtk.Button] = {}
-        self._goal_day_tiles: Dict[int, Tuple[Gtk.Button, Gtk.Label, Gtk.Label, Gtk.Label]] = {}
+        self._goal_slot_tiles: List[Tuple[Gtk.Button, Gtk.Label, Gtk.Label, Gtk.Label, Gtk.Label]] = []
+        self._goal_mode_buttons: Dict[str, Gtk.Button] = {}
+        self._weekly_off_buttons: Dict[int, Gtk.Button] = {}
         self._overlay_size_preset_buttons: Dict[str, Gtk.Button] = {}
         self._overlay_pos_buttons: Dict[str, Gtk.Button] = {}
         self._overlay_color_buttons: Dict[str, Gtk.Button] = {}
@@ -192,12 +236,16 @@ class SettingsPanel(Gtk.Box):
         self._draft_mode: str = 'hms'
         self._draft_browser: str = 'auto'
         self._draft_period_start_weekday: Optional[int] = None
+        self._draft_period_target_hours: float = DEFAULT_PERIOD_TARGET_HOURS
         self._draft_manual_enabled: bool = False
         self._draft_default_target_min: int = DEFAULT_MANUAL_DAILY_TARGET_MINUTES
+        self._draft_date_targets: Dict[str, int] = {}
         self._draft_day_targets: Dict[int, int] = {}
         self._draft_off_weekdays: Set[int] = set()
         self._draft_skipped_dates: List[str] = []
-        self._selected_goal_wd: Optional[int] = None
+        self._draft_unskipped_dates: List[str] = []
+        self._selected_goal_date: Optional[str] = None
+        self._current_goal_slots: List[PeriodDaySlot] = []
         self._draft_overlay_color: str = DEFAULT_IDLE_OVERLAY_COLOR
         self._draft_overlay_pos_x: float = DEFAULT_IDLE_OVERLAY_POS_X
         self._draft_overlay_pos_y: float = DEFAULT_IDLE_OVERLAY_POS_Y
@@ -251,7 +299,7 @@ class SettingsPanel(Gtk.Box):
         scrolled.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         scrolled.set_propagate_natural_height(True)
         scrolled.set_min_content_height(300)
-        scrolled.set_max_content_height(370)
+        scrolled.set_max_content_height(460)
         scrolled.set_vexpand(True)
         self.pack_start(scrolled, True, True, 0)
 
@@ -297,6 +345,13 @@ class SettingsPanel(Gtk.Box):
         div = Gtk.Box()
         div.get_style_context().add_class('xattendo-hero-divider')
         return div
+
+    @staticmethod
+    def _show_no_show_all_box(box: Gtk.Container) -> None:
+        for child in box.get_children():
+            if not child.get_no_show_all():
+                child.show_all()
+        box.show()
 
     def _switch_tab(self, tab_id: str) -> None:
         self._active_tab = tab_id
@@ -679,28 +734,72 @@ class SettingsPanel(Gtk.Box):
         return box
 
     # ------------------------------------------------------------------
-    # Tab 2: Goals (Daily Target + On-Demand Day Editor + Off Days)
+    # Tab 2: Goals (Period Target >=30h, 7 Chronological Slots, Summary, Off Days)
     # ------------------------------------------------------------------
     def _build_goals_tab(self) -> Gtk.Widget:
         page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
         page.set_border_width(14)
 
-        # DAILY TARGET card
+        # Card 1: PERIOD TARGET
         target_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=9)
         target_card.get_style_context().add_class('xattendo-section')
 
         t_hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         self.daily_target_sec_lbl = Gtk.Label(xalign=0)
         self.daily_target_sec_lbl.get_style_context().add_class('xattendo-section-title')
-        self.reset_all_auto_btn = Gtk.Button()
-        self.reset_all_auto_btn.get_style_context().add_class('xattendo-flat-link')
-        self.reset_all_auto_btn.set_no_show_all(True)
-        self.reset_all_auto_btn.connect('clicked', self._on_reset_all_to_auto)
+        self.attendo_min_badge = Gtk.Label()
+        self.attendo_min_badge.get_style_context().add_class('xattendo-attendo-min-pill')
         t_hdr.pack_start(self.daily_target_sec_lbl, True, True, 0)
-        t_hdr.pack_end(self.reset_all_auto_btn, False, False, 0)
+        t_hdr.pack_end(self.attendo_min_badge, False, False, 0)
         target_card.pack_start(t_hdr, False, False, 0)
 
-        # Default target row
+        # Period target row (>= 30h hard floor)
+        pt_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        pt_col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
+        self.period_target_lbl = Gtk.Label(xalign=0)
+        self.period_target_lbl.get_style_context().add_class('xattendo-field-label')
+        self.period_target_sub_lbl = Gtk.Label(xalign=0)
+        self.period_target_sub_lbl.get_style_context().add_class('xattendo-hint')
+        pt_col.pack_start(self.period_target_lbl, False, False, 0)
+        pt_col.pack_start(self.period_target_sub_lbl, False, False, 0)
+        pt_row.pack_start(pt_col, True, True, 0)
+
+        pt_right = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        self.period_target_stepper = DurationStepper(
+            initial_minutes=int(round(DEFAULT_PERIOD_TARGET_HOURS * 60)),
+            step_minutes=60,
+            min_minutes=int(round(MIN_PERIOD_TARGET_HOURS * 60)),
+            max_minutes=int(round(MAX_PERIOD_TARGET_HOURS * 60)),
+            format_mode='hm_colon',
+            on_changed=self._on_period_target_changed,
+        )
+        self.period_target_stepper.val_lbl.set_width_chars(6)
+        hm_hint_pt = Gtk.Label(label='h:m')
+        hm_hint_pt.get_style_context().add_class('xattendo-hint')
+        pt_right.pack_start(self.period_target_stepper, False, False, 0)
+        pt_right.pack_start(hm_hint_pt, False, False, 0)
+        pt_row.pack_end(pt_right, False, False, 0)
+        target_card.pack_start(pt_row, False, False, 0)
+
+        # Mode row: Auto-balance | Fixed daily
+        mode_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.goals_mode_lbl = Gtk.Label(xalign=0)
+        self.goals_mode_lbl.get_style_context().add_class('xattendo-field-label')
+        mode_row.pack_start(self.goals_mode_lbl, True, True, 0)
+
+        self.goals_mode_seg = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=2)
+        self.goals_mode_seg.set_homogeneous(True)
+        self.goals_mode_seg.get_style_context().add_class('xattendo-segmented')
+        for mode_key in ('auto', 'fixed'):
+            btn = Gtk.Button()
+            btn.get_style_context().add_class('xattendo-seg-btn')
+            btn.connect('clicked', lambda _b, mk=mode_key: self._on_goal_mode_selected(mk))
+            self.goals_mode_seg.pack_start(btn, True, True, 0)
+            self._goal_mode_buttons[mode_key] = btn
+        mode_row.pack_end(self.goals_mode_seg, False, False, 0)
+        target_card.pack_start(mode_row, False, False, 0)
+
+        # Fixed daily target row (only revealed in Fixed mode)
         def_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         def_col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
         self.default_target_lbl = Gtk.Label(xalign=0)
@@ -722,48 +821,105 @@ class SettingsPanel(Gtk.Box):
         def_right.pack_start(self.default_target_stepper, False, False, 0)
         def_right.pack_start(hm_hint1, False, False, 0)
         def_row.pack_end(def_right, False, False, 0)
-        target_card.pack_start(def_row, False, False, 0)
 
-        # 7 Day Tiles (Mon..Sun)
-        self.goal_days_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=5)
+        self.fixed_target_revealer = Gtk.Revealer()
+        self.fixed_target_revealer.set_transition_type(Gtk.RevealerTransitionType.SLIDE_DOWN)
+        self.fixed_target_revealer.set_transition_duration(150)
+        self.fixed_target_revealer.set_reveal_child(False)
+        self.fixed_target_revealer.add(def_row)
+        target_card.pack_start(self.fixed_target_revealer, False, False, 0)
+        page.pack_start(target_card, False, False, 0)
+
+        # Card 2: PERIOD · START – END (7 Chronological Slots + Bonus Bar + Day Editor)
+        period_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=9)
+        period_card.get_style_context().add_class('xattendo-section')
+
+        p_hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.period_range_sec_lbl = Gtk.Label(xalign=0)
+        self.period_range_sec_lbl.get_style_context().add_class('xattendo-section-title')
+        self.reset_all_auto_btn = Gtk.Button()
+        self.reset_all_auto_btn.get_style_context().add_class('xattendo-flat-link')
+        self.reset_all_auto_btn.set_no_show_all(True)
+        self.reset_all_auto_btn.connect('clicked', self._on_reset_all_to_auto)
+        self.period_counted_tag_lbl = Gtk.Label(xalign=1)
+        self.period_counted_tag_lbl.get_style_context().add_class('xattendo-hint')
+        p_hdr.pack_start(self.period_range_sec_lbl, True, True, 0)
+        p_hdr.pack_end(self.period_counted_tag_lbl, False, False, 0)
+        p_hdr.pack_end(self.reset_all_auto_btn, False, False, 4)
+        period_card.pack_start(p_hdr, False, False, 0)
+
+        # 7 Chronological 4-line Period Day Tiles (Slot 0..6)
+        self.goal_days_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
         self.goal_days_row.set_homogeneous(True)
-        for wd in range(7):
+        for idx in range(7):
             tile_btn = Gtk.Button()
             tile_btn.get_style_context().add_class('xattendo-day-tile')
-            col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+            col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
             col.set_halign(Gtk.Align.CENTER)
-            name_lbl = Gtk.Label()
-            name_lbl.get_style_context().add_class('xattendo-day-tile-name')
+            wd_lbl = Gtk.Label()
+            wd_lbl.get_style_context().add_class('xattendo-day-tile-wd')
+            num_lbl = Gtk.Label()
+            num_lbl.set_direction(Gtk.TextDirection.LTR)
+            num_lbl.get_style_context().add_class('xattendo-day-tile-num')
             val_lbl = Gtk.Label(label='4h 00')
             val_lbl.set_direction(Gtk.TextDirection.LTR)
             val_lbl.get_style_context().add_class('xattendo-day-tile-val')
-            dot_lbl = Gtk.Label(label='•')
-            dot_lbl.get_style_context().add_class('xattendo-day-tile-dot')
-            col.pack_start(name_lbl, False, False, 0)
+            tag_lbl = Gtk.Label(label='auto')
+            tag_lbl.get_style_context().add_class('xattendo-day-tile-tag')
+            col.pack_start(wd_lbl, False, False, 0)
+            col.pack_start(num_lbl, False, False, 0)
             col.pack_start(val_lbl, False, False, 0)
-            col.pack_start(dot_lbl, False, False, 0)
+            col.pack_start(tag_lbl, False, False, 0)
             tile_btn.add(col)
-            tile_btn.connect('clicked', lambda _b, w=wd: self._select_goal_day(w))
+            tile_btn.connect('clicked', lambda _b, s_idx=idx: self._select_goal_slot(s_idx))
             self.goal_days_row.pack_start(tile_btn, True, True, 0)
-            self._goal_day_tiles[wd] = (tile_btn, name_lbl, val_lbl, dot_lbl)
-        target_card.pack_start(self.goal_days_row, False, False, 2)
+            self._goal_slot_tiles.append((tile_btn, wd_lbl, val_lbl, tag_lbl, num_lbl))
+        period_card.pack_start(self.goal_days_row, False, False, 1)
 
-        # Hint shown when no day tile is selected
+        # Dynamic hint line below tiles
         self.goals_tap_hint_lbl = Gtk.Label(xalign=0)
         self.goals_tap_hint_lbl.set_line_wrap(True)
-        self.goals_tap_hint_lbl.set_max_width_chars(46)
-        self.goals_tap_hint_lbl.set_no_show_all(True)
+        self.goals_tap_hint_lbl.set_max_width_chars(48)
         self.goals_tap_hint_lbl.get_style_context().add_class('xattendo-hint')
-        target_card.pack_start(self.goals_tap_hint_lbl, False, False, 0)
+        period_card.pack_start(self.goals_tap_hint_lbl, False, False, 0)
 
-        # Selected-day override inset box inside Revealer (shown only when a day is tapped)
-        day_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        day_box.get_style_context().add_class('xattendo-inset-card')
+        # Bonus ("not counted") bar — shown only when uncounted days have logged hours
+        self.goals_bonus_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        self.goals_bonus_box.get_style_context().add_class('xattendo-bonus-bar')
+        self.goals_bonus_box.set_no_show_all(True)
+        self.goals_bonus_title_lbl = Gtk.Label(xalign=0)
+        self.goals_bonus_title_lbl.get_style_context().add_class('xattendo-field-label')
+        self.goals_bonus_pills_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        self.goals_bonus_adds_lbl = Gtk.Label(xalign=1)
+        self.goals_bonus_adds_lbl.get_style_context().add_class('xattendo-hint')
+        self.goals_bonus_box.pack_start(self.goals_bonus_title_lbl, False, False, 0)
+        self.goals_bonus_box.pack_start(self.goals_bonus_pills_box, True, True, 2)
+        self.goals_bonus_box.pack_end(self.goals_bonus_adds_lbl, False, False, 0)
+        period_card.pack_start(self.goals_bonus_box, False, False, 0)
+
+        # Selected-day editor inset box inside Revealer
+        self.day_editor_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        self.day_editor_card.get_style_context().add_class('xattendo-day-editor-card')
+
+        self.day_editor_readonly_lbl = Gtk.Label(xalign=0)
+        self.day_editor_readonly_lbl.set_line_wrap(True)
+        self.day_editor_readonly_lbl.set_max_width_chars(46)
+        self.day_editor_readonly_lbl.set_no_show_all(True)
+        self.day_editor_readonly_lbl.get_style_context().add_class('xattendo-hint')
+        self.day_editor_card.pack_start(self.day_editor_readonly_lbl, False, False, 0)
+
+        self.day_editor_controls_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        self.day_editor_controls_box.set_no_show_all(True)
 
         day_t_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        day_t_col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
         self.selected_day_target_lbl = Gtk.Label(xalign=0)
         self.selected_day_target_lbl.get_style_context().add_class('xattendo-field-label')
-        day_t_row.pack_start(self.selected_day_target_lbl, True, True, 0)
+        self.selected_day_sub_lbl = Gtk.Label(xalign=0)
+        self.selected_day_sub_lbl.get_style_context().add_class('xattendo-hint')
+        day_t_col.pack_start(self.selected_day_target_lbl, False, False, 0)
+        day_t_col.pack_start(self.selected_day_sub_lbl, False, False, 0)
+        day_t_row.pack_start(day_t_col, True, True, 0)
 
         day_t_right = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         self.day_target_stepper = DurationStepper(
@@ -776,7 +932,7 @@ class SettingsPanel(Gtk.Box):
         day_t_right.pack_start(self.day_target_stepper, False, False, 0)
         day_t_right.pack_start(hm_hint2, False, False, 0)
         day_t_row.pack_end(day_t_right, False, False, 0)
-        day_box.pack_start(day_t_row, False, False, 0)
+        self.day_editor_controls_box.pack_start(day_t_row, False, False, 0)
 
         day_off_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         self.day_off_lbl = Gtk.Label(xalign=0)
@@ -785,29 +941,104 @@ class SettingsPanel(Gtk.Box):
         self.day_off_switch.connect('notify::active', self._on_day_off_toggled)
         day_off_row.pack_start(self.day_off_lbl, True, True, 0)
         day_off_row.pack_end(self.day_off_switch, False, False, 0)
-        day_box.pack_start(day_off_row, False, False, 0)
+        self.day_editor_controls_box.pack_start(day_off_row, False, False, 0)
+
+        self.day_rebalance_banner = Gtk.Label(xalign=0)
+        self.day_rebalance_banner.set_line_wrap(True)
+        self.day_rebalance_banner.set_max_width_chars(46)
+        self.day_rebalance_banner.set_no_show_all(True)
+        self.day_rebalance_banner.get_style_context().add_class('xattendo-rebalance-banner')
+        self.day_editor_controls_box.pack_start(self.day_rebalance_banner, False, False, 0)
 
         day_links_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.reset_auto_btn = Gtk.Button()
+        self.reset_auto_btn.get_style_context().add_class('xattendo-flat-link')
+        self.reset_auto_btn.connect('clicked', self._on_reset_day_to_auto)
         self.copy_workdays_btn = Gtk.Button()
         self.copy_workdays_btn.get_style_context().add_class('xattendo-flat-link')
-        self.copy_workdays_btn.connect('clicked', self._on_copy_to_workdays)
-        self.reset_auto_btn = Gtk.Button()
-        self.reset_auto_btn.get_style_context().add_class('xattendo-flat-muted')
-        self.reset_auto_btn.connect('clicked', self._on_reset_day_to_auto)
-        day_links_row.pack_start(self.copy_workdays_btn, False, False, 0)
-        day_links_row.pack_end(self.reset_auto_btn, False, False, 0)
-        day_box.pack_start(day_links_row, False, False, 0)
+        self.copy_workdays_btn.set_no_show_all(True)
+        self.copy_workdays_btn.connect('clicked', self._on_copy_to_remaining_days)
+        self.past_days_locked_lbl = Gtk.Label(xalign=1)
+        self.past_days_locked_lbl.get_style_context().add_class('xattendo-hint')
+        day_links_row.pack_start(self.reset_auto_btn, False, False, 0)
+        day_links_row.pack_start(self.copy_workdays_btn, False, False, 4)
+        day_links_row.pack_end(self.past_days_locked_lbl, False, False, 0)
+        self.day_editor_controls_box.pack_start(day_links_row, False, False, 0)
+
+        self.day_editor_card.pack_start(self.day_editor_controls_box, False, False, 0)
 
         self.day_editor_revealer = Gtk.Revealer()
         self.day_editor_revealer.set_transition_type(Gtk.RevealerTransitionType.SLIDE_DOWN)
         self.day_editor_revealer.set_transition_duration(160)
         self.day_editor_revealer.set_reveal_child(False)
-        self.day_editor_revealer.add(day_box)
-        target_card.pack_start(self.day_editor_revealer, False, False, 0)
+        self.day_editor_revealer.add(self.day_editor_card)
+        period_card.pack_start(self.day_editor_revealer, False, False, 0)
+        page.pack_start(period_card, False, False, 0)
 
-        page.pack_start(target_card, False, False, 0)
+        # Card 3: PERIOD SUMMARY
+        self.goals_summary_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=9)
+        self.goals_summary_box.get_style_context().add_class('xattendo-section')
 
-        # OFF DAYS card
+        s_hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.period_summary_sec_lbl = Gtk.Label(xalign=0)
+        self.period_summary_sec_lbl.get_style_context().add_class('xattendo-section-title')
+        self.goals_status_pill = Gtk.Label()
+        self.goals_status_pill.get_style_context().add_class('xattendo-summary-pill')
+        s_hdr.pack_start(self.period_summary_sec_lbl, True, True, 0)
+        s_hdr.pack_end(self.goals_status_pill, False, False, 0)
+        self.goals_summary_box.pack_start(s_hdr, False, False, 0)
+
+        # 4-Column Metric Tiles: Target | Achieved | Remaining | Counted days
+        self.goals_metrics_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        self.goals_metrics_row.set_homogeneous(True)
+        metric_specs = (
+            ('target', False),
+            ('achieved', True),
+            ('remaining', False),
+            ('counted', False),
+        )
+        self._summary_metric_lbls: Dict[str, Tuple[Gtk.Label, Gtk.Label]] = {}
+        for m_key, is_accent in metric_specs:
+            m_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+            m_card.get_style_context().add_class('xattendo-summary-metric')
+            m_lbl = Gtk.Label(xalign=0)
+            m_lbl.get_style_context().add_class('xattendo-summary-metric-lbl')
+            m_val = Gtk.Label(label='—', xalign=0)
+            m_val.set_direction(Gtk.TextDirection.LTR)
+            m_val.get_style_context().add_class('xattendo-summary-metric-val')
+            if is_accent:
+                m_val.get_style_context().add_class('accent')
+            m_card.pack_start(m_lbl, False, False, 0)
+            m_card.pack_start(m_val, False, False, 0)
+            self.goals_metrics_row.pack_start(m_card, True, True, 0)
+            self._summary_metric_lbls[m_key] = (m_lbl, m_val)
+        self.goals_summary_box.pack_start(self.goals_metrics_row, False, False, 0)
+
+        self.goals_plan_bar = GoalPlanProgressBar()
+        self.goals_summary_box.pack_start(self.goals_plan_bar, False, False, 0)
+
+        cap_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.goals_plan_caption_lbl = Gtk.Label(xalign=0)
+        self.goals_plan_caption_lbl.get_style_context().add_class('xattendo-hint')
+        self.goals_planned_total_lbl = Gtk.Label(xalign=1)
+        self.goals_planned_total_lbl.set_direction(Gtk.TextDirection.LTR)
+        self.goals_planned_total_lbl.get_style_context().add_class('xattendo-planned-val')
+        cap_row.pack_start(self.goals_plan_caption_lbl, True, True, 0)
+        cap_row.pack_end(self.goals_planned_total_lbl, False, False, 0)
+        self.goals_summary_box.pack_start(cap_row, False, False, 0)
+        page.pack_start(self.goals_summary_box, False, False, 0)
+
+        # Blocking Error Alert Card (shown below Period Summary when plan is invalid)
+        self.goals_error_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.goals_error_box.get_style_context().add_class('xattendo-goals-error-card')
+        self.goals_error_box.set_no_show_all(True)
+        self.goals_error_lbl = Gtk.Label(xalign=0)
+        self.goals_error_lbl.set_line_wrap(True)
+        self.goals_error_lbl.set_max_width_chars(48)
+        self.goals_error_box.pack_start(self.goals_error_lbl, True, True, 0)
+        page.pack_start(self.goals_error_box, False, False, 0)
+
+        # Card 4: OFF DAYS
         off_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=9)
         off_card.get_style_context().add_class('xattendo-section')
 
@@ -817,35 +1048,25 @@ class SettingsPanel(Gtk.Box):
 
         off_body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=9)
 
-        wk_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        wk_hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        wk_col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
         self.weekly_off_lbl = Gtk.Label(xalign=0)
         self.weekly_off_lbl.get_style_context().add_class('xattendo-field-label')
-        wk_row.pack_start(self.weekly_off_lbl, True, True, 0)
-        self.weekly_off_chips_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
-        wk_row.pack_end(self.weekly_off_chips_box, False, False, 0)
-        off_body.pack_start(wk_row, False, False, 0)
+        self.weekly_off_sub_lbl = Gtk.Label(xalign=0)
+        self.weekly_off_sub_lbl.get_style_context().add_class('xattendo-hint')
+        wk_col.pack_start(self.weekly_off_lbl, False, False, 0)
+        wk_col.pack_start(self.weekly_off_sub_lbl, False, False, 0)
+        wk_hdr.pack_start(wk_col, True, True, 0)
 
-        skip_p_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        skip_p_col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
-        self.skip_off_period_lbl = Gtk.Label(xalign=0)
-        self.skip_off_period_lbl.get_style_context().add_class('xattendo-field-label')
-        self.skip_off_period_sub_lbl = Gtk.Label(xalign=0)
-        self.skip_off_period_sub_lbl.get_style_context().add_class('xattendo-hint')
-        skip_p_col.pack_start(self.skip_off_period_lbl, False, False, 0)
-        skip_p_col.pack_start(self.skip_off_period_sub_lbl, False, False, 0)
-        skip_p_row.pack_start(skip_p_col, True, True, 0)
-        self.skip_off_in_period_switch = Gtk.Switch()
-        self.skip_off_in_period_switch.connect('notify::active', lambda *_: self._refresh_goals_ui())
-        skip_p_row.pack_end(self.skip_off_in_period_switch, False, False, 0)
-        off_body.pack_start(skip_p_row, False, False, 0)
-
-        sil_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        self.silence_idle_off_lbl = Gtk.Label(xalign=0)
-        self.silence_idle_off_lbl.get_style_context().add_class('xattendo-field-label')
-        self.silence_idle_off_days_switch = Gtk.Switch()
-        sil_row.pack_start(self.silence_idle_off_lbl, True, True, 0)
-        sil_row.pack_end(self.silence_idle_off_days_switch, False, False, 0)
-        off_body.pack_start(sil_row, False, False, 0)
+        self.weekly_off_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        for wd in range(7):
+            btn = Gtk.Button()
+            btn.get_style_context().add_class('xattendo-offday-btn')
+            btn.connect('clicked', lambda _b, w=wd: self._on_weekly_off_btn_clicked(w))
+            self.weekly_off_row.pack_start(btn, False, False, 0)
+            self._weekly_off_buttons[wd] = btn
+        wk_hdr.pack_end(self.weekly_off_row, False, False, 0)
+        off_body.pack_start(wk_hdr, False, False, 0)
 
         one_off_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         self.one_off_dates_lbl = Gtk.Label(xalign=0)
@@ -861,6 +1082,14 @@ class SettingsPanel(Gtk.Box):
         one_off_row.pack_end(self.add_date_btn, False, False, 0)
         off_body.pack_start(one_off_row, False, False, 0)
 
+        sil_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.silence_idle_off_lbl = Gtk.Label(xalign=0)
+        self.silence_idle_off_lbl.get_style_context().add_class('xattendo-field-label')
+        self.silence_idle_off_days_switch = Gtk.Switch()
+        sil_row.pack_start(self.silence_idle_off_lbl, True, True, 0)
+        sil_row.pack_end(self.silence_idle_off_days_switch, False, False, 0)
+        off_body.pack_start(sil_row, False, False, 0)
+
         (
             off_days_wrap,
             self.off_days_btn,
@@ -871,15 +1100,11 @@ class SettingsPanel(Gtk.Box):
         ) = self._build_disclosure_row(off_body)
         off_card.pack_start(off_days_wrap, False, False, 0)
 
-        self.goals_summary_lbl = Gtk.Label(xalign=0)
-        self.goals_summary_lbl.get_style_context().add_class('xattendo-period-summary-bar')
-        off_card.pack_start(self.goals_summary_lbl, False, False, 2)
-
         self.goals_limit_lbl = Gtk.Label(xalign=0)
         self.goals_limit_lbl.set_line_wrap(True)
         self.goals_limit_lbl.set_max_width_chars(46)
         self.goals_limit_lbl.set_no_show_all(True)
-        self.goals_limit_lbl.get_style_context().add_class('xattendo-goals-warning')
+        self.goals_limit_lbl.get_style_context().add_class('xattendo-goals-warn-card')
         off_card.pack_start(self.goals_limit_lbl, False, False, 0)
 
         page.pack_start(off_card, False, False, 0)
@@ -1423,6 +1648,19 @@ class SettingsPanel(Gtk.Box):
             ctx.remove_class('xattendo-btn-primary')
             ctx.add_class('xattendo-btn-primary' if wd == weekday else 'xattendo-btn')
 
+    def _on_period_target_changed(self, minutes: int) -> None:
+        self._draft_period_target_hours = max(
+            MIN_PERIOD_TARGET_HOURS,
+            min(MAX_PERIOD_TARGET_HOURS, round(minutes / 60.0, 2)),
+        )
+        self._goals_transient_warning = ''
+        self._refresh_goals_ui()
+
+    def _on_goal_mode_selected(self, mode_key: str) -> None:
+        self._draft_manual_enabled = (mode_key == 'fixed')
+        self._goals_transient_warning = ''
+        self._refresh_goals_ui()
+
     def _on_default_target_changed(self, minutes: int) -> None:
         self._draft_default_target_min = minutes
         self._draft_manual_enabled = True
@@ -1433,27 +1671,30 @@ class SettingsPanel(Gtk.Box):
         if self._draft_manual_enabled:
             self._draft_manual_enabled = False
             plan = self._compute_goals_plan()
-            remaining_wds = {d.weekday() for d in plan.working_dates}
-            if not remaining_wds:
-                remaining_wds = {wd for wd in range(7) if wd not in self._draft_off_weekdays}
-            if remaining_wds and all(wd in self._draft_day_targets for wd in remaining_wds):
+            rem_dates = [s.date for s in plan.slots if s.status != 'past_done' and not s.is_off]
+            if rem_dates and all(d in self._draft_date_targets for d in rem_dates):
+                self._draft_date_targets.clear()
                 self._draft_day_targets.clear()
         else:
+            self._draft_date_targets.clear()
             self._draft_day_targets.clear()
         self._goals_transient_warning = ''
         self._refresh_goals_ui()
 
-    def _select_goal_day(self, wd: int) -> None:
-        if self._selected_goal_wd == wd:
-            self._selected_goal_wd = None
+    def _select_goal_slot(self, slot_idx: int) -> None:
+        if not (0 <= slot_idx < len(self._current_goal_slots)):
+            return
+        slot_date = self._current_goal_slots[slot_idx].date
+        if self._selected_goal_date == slot_date:
+            self._selected_goal_date = None
         else:
-            self._selected_goal_wd = wd
+            self._selected_goal_date = slot_date
         self._refresh_goals_ui()
 
     def _on_selected_day_target_changed(self, minutes: int) -> None:
-        if self._syncing_day_controls or self._selected_goal_wd is None:
+        if self._syncing_day_controls or not self._selected_goal_date:
             return
-        self._draft_day_targets[self._selected_goal_wd] = minutes
+        self._draft_date_targets[self._selected_goal_date] = minutes
         self._goals_transient_warning = ''
         self._refresh_goals_ui()
 
@@ -1466,6 +1707,14 @@ class SettingsPanel(Gtk.Box):
                 min_days=min_days,
                 target=format_compact_hours(hrs * 3600.0),
             )
+        if reason == 'shortfall_limit':
+            plan = self._compute_goals_plan()
+            return tr(
+                lang,
+                'goals_off_limit_shortfall_fmt',
+                short=format_compact_hours(hrs * 3600.0),
+                target=format_compact_hours(plan.target_hours * 3600.0),
+            )
         return tr(
             lang,
             'goals_off_limit_period_fmt',
@@ -1473,28 +1722,59 @@ class SettingsPanel(Gtk.Box):
             min_days=min_days,
         )
 
+    def _current_today_net_sec(self) -> float:
+        if self._local_snapshot is None:
+            return 0.0
+        return compute_effective_today_metrics(self._local_snapshot, self._linked_state)[0]
+
     def _check_can_add_off_day(
         self,
         add_weekday: Optional[int] = None,
         add_skipped_date: Optional[str] = None,
     ) -> Tuple[bool, str, int, float]:
-        cfg = self.config_service.config
         return can_add_off_day(
             local=self._local_snapshot,
             linked=self._linked_state,
-            fallback_target_hours=cfg.period_target_hours,
+            fallback_target_hours=self._draft_period_target_hours,
             off_weekdays=self._draft_off_weekdays,
             skipped_dates=self._draft_skipped_dates,
-            skip_off_days_in_period=self.skip_off_in_period_switch.get_active(),
+            unskipped_dates=self._draft_unskipped_dates,
+            skip_off_days_in_period=True,
             add_weekday=add_weekday,
             add_skipped_date=add_skipped_date,
+            manual_daily_target_enabled=self._draft_manual_enabled,
+            manual_daily_target_minutes=self._draft_default_target_min,
+            date_daily_targets=self._draft_date_targets,
+            manual_daily_targets=self._draft_day_targets,
+            today_net_sec=self._current_today_net_sec(),
         )
 
-    def _on_day_off_toggled(self, sw: Gtk.Switch, _pspec) -> None:
-        if self._syncing_day_controls or self._selected_goal_wd is None:
+    def _on_weekly_off_btn_clicked(self, wd: int) -> None:
+        if wd in self._draft_off_weekdays:
+            self._draft_off_weekdays.discard(wd)
+            self._goals_transient_warning = ''
+            self._refresh_goals_ui()
             return
+        allowed, reason, min_days, hrs = self._check_can_add_off_day(add_weekday=wd)
+        if not allowed:
+            self._goals_transient_warning = self._format_off_limit_message(reason, min_days, hrs)
+            self._refresh_goals_ui()
+            return
+        self._draft_off_weekdays.add(wd)
+        self._goals_transient_warning = ''
+        self._refresh_goals_ui()
+
+    def _on_day_off_toggled(self, sw: Gtk.Switch, _pspec) -> None:
+        if self._syncing_day_controls or not self._selected_goal_date:
+            return
+        iso = self._selected_goal_date
+        try:
+            wd = datetime.date.fromisoformat(iso).weekday()
+        except ValueError:
+            return
+
         if sw.get_active():
-            allowed, reason, min_days, hrs = self._check_can_add_off_day(add_weekday=self._selected_goal_wd)
+            allowed, reason, min_days, hrs = self._check_can_add_off_day(add_skipped_date=iso)
             if not allowed:
                 self._syncing_day_controls = True
                 try:
@@ -1504,27 +1784,39 @@ class SettingsPanel(Gtk.Box):
                 self._goals_transient_warning = self._format_off_limit_message(reason, min_days, hrs)
                 self._refresh_goals_ui()
                 return
-            self._draft_off_weekdays.add(self._selected_goal_wd)
+            if iso in self._draft_unskipped_dates:
+                self._draft_unskipped_dates = [d for d in self._draft_unskipped_dates if d != iso]
+            elif iso not in self._draft_skipped_dates:
+                self._draft_skipped_dates = sorted([*self._draft_skipped_dates, iso])
             self._goals_transient_warning = ''
         else:
-            self._draft_off_weekdays.discard(self._selected_goal_wd)
+            if iso in self._draft_skipped_dates:
+                self._draft_skipped_dates = [d for d in self._draft_skipped_dates if d != iso]
+            if wd in self._draft_off_weekdays and iso not in self._draft_unskipped_dates:
+                self._draft_unskipped_dates = sorted([*self._draft_unskipped_dates, iso])
             self._goals_transient_warning = ''
         self._refresh_goals_ui()
 
-    def _on_copy_to_workdays(self, _btn: Gtk.Button) -> None:
+    def _on_copy_to_remaining_days(self, _btn: Gtk.Button) -> None:
         val = self.day_target_stepper.get_minutes()
-        self._draft_manual_enabled = True
         self._goals_transient_warning = ''
-        for wd in range(7):
-            if wd not in self._draft_off_weekdays:
-                self._draft_day_targets[wd] = val
+        for slot in self._current_goal_slots:
+            if slot.is_editable and not slot.is_off:
+                self._draft_date_targets[slot.date] = val
         self._refresh_goals_ui()
 
     def _on_reset_day_to_auto(self, _btn: Gtk.Button) -> None:
-        if self._selected_goal_wd is not None and self._selected_goal_wd in self._draft_day_targets:
-            del self._draft_day_targets[self._selected_goal_wd]
+        if self._selected_goal_date and self._selected_goal_date in self._draft_date_targets:
+            del self._draft_date_targets[self._selected_goal_date]
+        elif self._selected_goal_date:
+            try:
+                wd = datetime.date.fromisoformat(self._selected_goal_date).weekday()
+                self._draft_day_targets.pop(wd, None)
+            except ValueError:
+                pass
         else:
             self._draft_manual_enabled = False
+            self._draft_date_targets.clear()
             self._draft_day_targets.clear()
         self._goals_transient_warning = ''
         self._refresh_goals_ui()
@@ -1566,6 +1858,7 @@ class SettingsPanel(Gtk.Box):
                         self._goals_transient_warning = self._format_off_limit_message(reason, min_days, hrs)
                         self._refresh_goals_ui()
                     else:
+                        self._draft_unskipped_dates = [d for d in self._draft_unskipped_dates if d != iso]
                         self._draft_skipped_dates = sorted([*self._draft_skipped_dates, iso])
                         self._goals_transient_warning = ''
                         self._refresh_goals_ui()
@@ -1578,127 +1871,323 @@ class SettingsPanel(Gtk.Box):
         self._goals_transient_warning = ''
         self._refresh_goals_ui()
 
-    def _compute_goals_plan(self) -> AutoDailyPlan:
-        cfg = self.config_service.config
-        return compute_auto_daily_plan(
+    def _compute_goals_plan(self) -> PeriodGoalsPlan:
+        return compute_period_goals_plan(
             local=self._local_snapshot,
             linked=self._linked_state,
-            fallback_target_hours=cfg.period_target_hours,
+            today_net_sec=self._current_today_net_sec(),
+            fallback_target_hours=self._draft_period_target_hours,
+            manual_daily_target_enabled=self._draft_manual_enabled,
+            manual_daily_target_minutes=self._draft_default_target_min,
             off_weekdays=self._draft_off_weekdays,
             skipped_dates=self._draft_skipped_dates,
-            skip_off_days_in_period=self.skip_off_in_period_switch.get_active(),
+            unskipped_dates=self._draft_unskipped_dates,
+            date_daily_targets=self._draft_date_targets,
             manual_daily_targets=self._draft_day_targets,
+            skip_off_days_in_period=True,
         )
 
     def _refresh_goals_ui(self) -> None:
         lang = self._lang()
         plan = self._compute_goals_plan()
-        working_days = plan.working_days
-        rem_h = plan.remaining_period_hours
-        per_day_h = plan.auto_per_day_hours
-        auto_min = max(0, int(round(per_day_h * 60.0)))
+        self._current_goal_slots = list(plan.slots)
 
-        if self._draft_manual_enabled or self._draft_day_targets:
+        # Card 1: Period target stepper (>= Attendo min 30h)
+        min_pt_min = int(round(plan.attendo_min_hours * 60))
+        max_pt_min = int(round(MAX_PERIOD_TARGET_HOURS * 60))
+        self.period_target_stepper.set_bounds(min_pt_min, max_pt_min)
+        eff_pt_min = int(round(plan.target_hours * 60))
+        self.period_target_stepper.set_minutes(eff_pt_min, notify=False)
+        self._draft_period_target_hours = plan.target_hours
+
+        min_h_str = format_compact_hours(plan.attendo_min_hours * 3600.0)
+        self.attendo_min_badge.set_text(tr(lang, 'attendo_min_pill_fmt', min_h=min_h_str))
+        self.period_target_sub_lbl.set_text(tr(lang, 'period_target_hard_min_sub_fmt', min_h=min_h_str))
+
+        # Mode segmented & Fixed revealer
+        self._style_segmented_buttons(self._goal_mode_buttons, 'fixed' if self._draft_manual_enabled else 'auto')
+        self.fixed_target_revealer.set_reveal_child(self._draft_manual_enabled)
+        self.default_target_stepper.set_minutes(self._draft_default_target_min, notify=False)
+
+        # Card 2: PERIOD · START – END
+        if plan.slots:
+            try:
+                s_dt = datetime.date.fromisoformat(plan.slots[0].date)
+                e_dt = datetime.date.fromisoformat(plan.slots[-1].date)
+                s_str = s_dt.strftime('%b %-d').upper()
+                e_str = e_dt.strftime('%b %-d').upper()
+            except ValueError:
+                s_str, e_str = plan.slots[0].date, plan.slots[-1].date
+            self.period_range_sec_lbl.set_text(tr(lang, 'period_range_sec_fmt', start=s_str, end=e_str))
+        else:
+            self.period_range_sec_lbl.set_text(tr(lang, 'period_range_sec_fmt', start='—', end='—'))
+        self.period_counted_tag_lbl.set_text(tr(lang, 'seven_counted_days_lbl'))
+
+        if self._draft_manual_enabled or self._draft_date_targets or self._draft_day_targets:
             self.reset_all_auto_btn.show()
         else:
             self.reset_all_auto_btn.hide()
 
-        # Display computed auto_min in default_target_stepper when in Auto mode
-        if not self._draft_manual_enabled:
-            self.default_target_stepper.set_minutes(auto_min, notify=False, allow_zero=True)
-        else:
-            self.default_target_stepper.set_minutes(self._draft_default_target_min, notify=False)
-
-        for wd, (btn, name_lbl, val_lbl, dot_lbl) in self._goal_day_tiles.items():
-            is_off = wd in self._draft_off_weekdays
-            has_override = wd in self._draft_day_targets
-            eff_min = self._draft_day_targets[wd] if has_override else (
-                self._draft_default_target_min if self._draft_manual_enabled else auto_min
-            )
-            name_lbl.set_text(tr(lang, f'wd_short_{wd}'))
-            val_lbl.set_text(tr(lang, 'day_tile_off') if is_off else _format_tile_hm(eff_min))
-            dot_lbl.set_text('•' if (has_override and not is_off) else ' ')
-            if is_off:
-                btn.set_tooltip_text(tr(lang, 'day_tile_tip_off'))
-            elif has_override:
-                btn.set_tooltip_text(tr(lang, 'day_tile_tip_pinned'))
-            elif self._draft_manual_enabled:
-                btn.set_tooltip_text(tr(lang, 'day_tile_tip_manual_default'))
-            else:
-                btn.set_tooltip_text(tr(lang, 'day_tile_tip_auto'))
+        # 7 Chronological 4-line Period Day Tiles
+        for idx, (btn, wd_lbl, val_lbl, tag_lbl, num_lbl) in enumerate(self._goal_slot_tiles):
             ctx = btn.get_style_context()
-            if self._selected_goal_wd is not None and wd == self._selected_goal_wd:
-                ctx.add_class('selected')
-            else:
-                ctx.remove_class('selected')
-            if is_off:
-                ctx.add_class('off')
-            else:
-                ctx.remove_class('off')
+            for cls in ('selected', 'off', 'done', 'today', 'pinned'):
+                ctx.remove_class(cls)
+            if idx >= len(plan.slots):
+                btn.hide()
+                continue
+            btn.show()
+            slot = plan.slots[idx]
+            wd_lbl.set_text(tr(lang, f'wd_short_{slot.weekday}'))
+            try:
+                dt = datetime.date.fromisoformat(slot.date)
+                num_lbl.set_text(str(dt.day))
+            except ValueError:
+                num_lbl.set_text('')
 
-        sel_wd = self._selected_goal_wd
-        sel_off = False
-        can_off = True
+            if slot.status == 'past_done':
+                ctx.add_class('done')
+                val_lbl.set_text(_format_tile_hm(int(round(slot.logged_hours * 60.0))))
+                tag_lbl.set_text(tr(lang, 'day_tile_done_check'))
+                btn.set_tooltip_text(tr(lang, 'day_tile_tip_past_done'))
+            elif slot.is_off:
+                ctx.add_class('off')
+                val_lbl.set_text(tr(lang, 'day_tile_off'))
+                tag_lbl.set_text(tr(lang, 'day_tile_today_lower') if slot.status == 'today' else '')
+                btn.set_tooltip_text(tr(lang, 'day_tile_tip_off'))
+            else:
+                eff_min = max(0, int(round(slot.target_hours * 60.0)))
+                val_lbl.set_text(_format_tile_hm(eff_min))
+                if slot.is_custom:
+                    ctx.add_class('pinned')
+                    tag_lbl.set_text(tr(lang, 'day_tile_pinned_lower'))
+                    btn.set_tooltip_text(tr(lang, 'day_tile_tip_pinned'))
+                elif slot.status == 'today':
+                    ctx.add_class('today')
+                    tag_lbl.set_text(tr(lang, 'day_tile_today_lower'))
+                    btn.set_tooltip_text(
+                        tr(lang, 'day_tile_tip_manual_default' if self._draft_manual_enabled else 'day_tile_tip_auto')
+                    )
+                elif self._draft_manual_enabled:
+                    tag_lbl.set_text(tr(lang, 'day_tile_fixed_lower'))
+                    btn.set_tooltip_text(tr(lang, 'day_tile_tip_manual_default'))
+                else:
+                    tag_lbl.set_text(tr(lang, 'day_tile_auto_lower'))
+                    btn.set_tooltip_text(tr(lang, 'day_tile_tip_auto'))
+
+            if self._selected_goal_date is not None and slot.date == self._selected_goal_date:
+                ctx.add_class('selected')
+
+        # Dynamic hint line below tiles
+        off_slots = [s for s in plan.slots if s.is_off]
+        if off_slots:
+            off_names = ', '.join(tr(lang, f'wd_short_{s.weekday}') for s in off_slots)
+            self.goals_tap_hint_lbl.set_text(
+                tr(lang, 'goals_hint_off_fmt', days=off_names, count=plan.working_days)
+            )
+        elif self._draft_manual_enabled:
+            self.goals_tap_hint_lbl.set_text(tr(lang, 'goals_hint_fixed'))
+        else:
+            self.goals_tap_hint_lbl.set_text(tr(lang, 'goals_hint_default'))
+
+        # Bonus ("not counted") bar
+        for child in self.goals_bonus_pills_box.get_children():
+            self.goals_bonus_pills_box.remove(child)
+        if plan.bonus_days:
+            for b in plan.bonus_days:
+                try:
+                    dt = datetime.date.fromisoformat(b.date)
+                    d_lbl = dt.strftime('%b %-d')
+                except ValueError:
+                    d_lbl = b.date
+                pill = Gtk.Label(label=f'{d_lbl} · {format_compact_hours(b.hours * 3600.0)}')
+                pill.set_direction(Gtk.TextDirection.LTR)
+                pill.get_style_context().add_class('xattendo-bonus-pill')
+                self.goals_bonus_pills_box.pack_start(pill, False, False, 0)
+            self._show_no_show_all_box(self.goals_bonus_box)
+        else:
+            self.goals_bonus_box.hide()
+
+        # Selected-day editor
+        selected_slot = next((s for s in plan.slots if s.date == self._selected_goal_date), None)
+        can_off = False
         off_reason = ''
         off_min_days = 0
         off_hrs = 0.0
+        ed_ctx = self.day_editor_card.get_style_context()
+        ed_ctx.remove_class('pinned')
 
-        if sel_wd is None:
-            self.goals_tap_hint_lbl.show()
+        if selected_slot is None:
+            self._selected_goal_date = None
             self.day_editor_revealer.set_reveal_child(False)
         else:
-            self.goals_tap_hint_lbl.hide()
             self.day_editor_revealer.set_reveal_child(True)
-            sel_off = sel_wd in self._draft_off_weekdays
-            fallback_min = self._draft_default_target_min if self._draft_manual_enabled else auto_min
-            sel_min = self._draft_day_targets.get(sel_wd, fallback_min)
-            self.selected_day_target_lbl.set_text(tr(lang, 'day_target_fmt', day=tr(lang, f'wd_full_{sel_wd}')))
-
-            if not sel_off:
-                can_off, off_reason, off_min_days, off_hrs = self._check_can_add_off_day(add_weekday=sel_wd)
-
-            self._syncing_day_controls = True
             try:
-                self.day_target_stepper.set_minutes(
-                    sel_min,
-                    notify=False,
-                    allow_zero=(not self._draft_manual_enabled and sel_wd not in self._draft_day_targets),
-                )
-                self.day_target_stepper.set_sensitive(not sel_off)
-                self.day_off_switch.set_active(sel_off)
-                self.day_off_switch.set_sensitive(sel_off or can_off)
-                if not sel_off and not can_off:
-                    self.day_off_switch.set_tooltip_text(
-                        self._format_off_limit_message(off_reason, off_min_days, off_hrs)
+                sel_dt = datetime.date.fromisoformat(selected_slot.date)
+                day_label = f"{tr(lang, f'wd_short_{selected_slot.weekday}')}, {sel_dt.strftime('%b %-d')}"
+            except ValueError:
+                day_label = tr(lang, f'wd_full_{selected_slot.weekday}')
+
+            if not selected_slot.is_editable:
+                self.day_editor_controls_box.hide()
+                self.day_editor_readonly_lbl.set_text(
+                    tr(
+                        lang,
+                        'day_past_locked_fmt',
+                        day=day_label,
+                        logged=format_compact_hours(selected_slot.logged_hours * 3600.0),
                     )
-                else:
-                    self.day_off_switch.set_tooltip_text('')
-            finally:
-                self._syncing_day_controls = False
-
-        # Weekly off-day chips
-        for child in self.weekly_off_chips_box.get_children():
-            self.weekly_off_chips_box.remove(child)
-        if self._draft_off_weekdays:
-            for wd in sorted(self._draft_off_weekdays):
-                chip = Gtk.Button(label=f"{tr(lang, f'wd_short_{wd}')} ×")
-                chip.get_style_context().add_class('xattendo-date-chip')
-                chip.connect(
-                    'clicked',
-                    lambda _b, w=wd: (
-                        self._draft_off_weekdays.discard(w),
-                        setattr(self, '_goals_transient_warning', ''),
-                        self._refresh_goals_ui(),
-                    ),
                 )
-                self.weekly_off_chips_box.pack_start(chip, False, False, 0)
-        else:
-            none_lbl = Gtk.Label(label=tr(lang, 'none_label'))
-            none_lbl.get_style_context().add_class('xattendo-hint')
-            self.weekly_off_chips_box.pack_start(none_lbl, False, False, 0)
-        self.weekly_off_chips_box.show_all()
+                self.day_editor_readonly_lbl.show()
+            else:
+                if selected_slot.is_custom:
+                    ed_ctx.add_class('pinned')
+                self.day_editor_readonly_lbl.hide()
+                self._show_no_show_all_box(self.day_editor_controls_box)
+                self.selected_day_target_lbl.set_text(tr(lang, 'day_target_fmt', day=day_label))
+                self.selected_day_sub_lbl.set_text(
+                    tr(lang, 'day_pinned_locks_sub' if selected_slot.is_custom else 'day_auto_pin_sub')
+                )
 
-        # One-off date chips
+                # Rebalance banner when Auto-balance mode and this day is pinned with other unpinned working days
+                other_unpinned = [
+                    s for s in plan.slots
+                    if s.is_editable and not s.is_off and not s.is_custom and s.date != selected_slot.date
+                ]
+                if not self._draft_manual_enabled and selected_slot.is_custom and other_unpinned:
+                    self.day_rebalance_banner.set_text(
+                        tr(
+                            lang,
+                            'day_rebalance_banner_fmt',
+                            count=len(other_unpinned),
+                            per_day=format_compact_hours(plan.auto_per_day_hours * 3600.0),
+                        )
+                    )
+                    self.day_rebalance_banner.show()
+                else:
+                    self.day_rebalance_banner.hide()
+
+                if selected_slot.is_custom:
+                    self.reset_auto_btn.set_label(tr(lang, 'unpin_back_to_auto'))
+                    self.reset_auto_btn.show()
+                    self.copy_workdays_btn.hide()
+                else:
+                    self.reset_auto_btn.hide()
+                    self.copy_workdays_btn.show()
+
+                sel_min = max(0, int(round(selected_slot.target_hours * 60.0)))
+                if selected_slot.can_toggle_off and not selected_slot.is_off:
+                    can_off, off_reason, off_min_days, off_hrs = self._check_can_add_off_day(
+                        add_skipped_date=selected_slot.date
+                    )
+
+                self._syncing_day_controls = True
+                try:
+                    self.day_target_stepper.set_minutes(
+                        sel_min,
+                        notify=False,
+                        allow_zero=(not self._draft_manual_enabled and not selected_slot.is_custom),
+                    )
+                    self.day_target_stepper.set_sensitive(not selected_slot.is_off)
+                    self.day_off_switch.set_active(selected_slot.is_off)
+                    self.day_off_switch.set_sensitive(
+                        selected_slot.can_toggle_off and (selected_slot.is_off or can_off)
+                    )
+                    if not selected_slot.can_toggle_off:
+                        self.day_off_switch.set_tooltip_text(tr(lang, 'day_today_counted_off_tip'))
+                    elif not selected_slot.is_off and not can_off:
+                        self.day_off_switch.set_tooltip_text(
+                            self._format_off_limit_message(off_reason, off_min_days, off_hrs)
+                        )
+                    else:
+                        self.day_off_switch.set_tooltip_text('')
+                finally:
+                    self._syncing_day_controls = False
+
+        # Card 3: PERIOD SUMMARY
+        target_str = format_compact_hours(plan.target_hours * 3600.0)
+        achieved_str = format_compact_hours(plan.achieved_total_hours * 3600.0)
+        rem_str = format_compact_hours(plan.remaining_to_target_hours * 3600.0)
+        planned_str = format_compact_hours(plan.planned_total_hours * 3600.0)
+
+        self._summary_metric_lbls['target'][1].set_text(_format_hm_padded(plan.target_hours * 3600.0))
+        self._summary_metric_lbls['achieved'][1].set_text(_format_hm_padded(plan.achieved_total_hours * 3600.0))
+        self._summary_metric_lbls['remaining'][1].set_text(_format_hm_padded(plan.remaining_to_target_hours * 3600.0))
+        self._summary_metric_lbls['counted'][1].set_text(f'{plan.counted_days_so_far} / 7')
+
+        ach_frac = (plan.achieved_total_hours / plan.target_hours) if plan.target_hours > 0 else 0.0
+        pln_frac = (plan.planned_total_hours / plan.target_hours) if plan.target_hours > 0 else 0.0
+        self.goals_plan_bar.set_fractions(ach_frac, pln_frac, is_shortfall=(plan.shortfall_hours > 0.0))
+
+        self.goals_planned_total_lbl.set_text(
+            tr(lang, 'planned_total_fmt', planned=_format_hm_padded(plan.planned_total_hours * 3600.0), target=target_str)
+        )
+        p_ctx = self.goals_planned_total_lbl.get_style_context()
+        st_ctx = self.goals_status_pill.get_style_context()
+        p_ctx.remove_class('error')
+        st_ctx.remove_class('ok')
+        st_ctx.remove_class('error')
+
+        if plan.is_valid:
+            st_ctx.add_class('ok')
+            self.goals_status_pill.set_text(tr(lang, 'plan_meets_target_pill'))
+        else:
+            st_ctx.add_class('error')
+            p_ctx.add_class('error')
+            if plan.invalid_reason == 'shortfall':
+                self.goals_status_pill.set_text(
+                    tr(lang, 'plan_short_by_pill_fmt', short=format_compact_hours(plan.shortfall_hours * 3600.0))
+                )
+            elif plan.invalid_reason == 'no_working_days':
+                self.goals_status_pill.set_text(tr(lang, 'plan_no_working_pill'))
+            else:
+                self.goals_status_pill.set_text(tr(lang, 'plan_exceeds_24h_pill'))
+
+        # Blocking Error Alert Card
+        err_msg = ''
+        if plan.invalid_reason == 'no_working_days':
+            err_msg = tr(lang, 'goals_no_working_days_warn')
+        elif plan.invalid_reason == 'exceeds_24h':
+            err_msg = tr(
+                lang,
+                'goals_auto_exceeds_24h_fmt',
+                per_day=format_compact_hours(plan.auto_per_day_hours * 3600.0),
+            )
+        elif plan.invalid_reason == 'shortfall':
+            if self._draft_manual_enabled:
+                unpinned_w = [s for s in plan.slots if s.is_editable and not s.is_off and not s.is_custom]
+                pinned_h = sum(s.target_hours for s in plan.slots if s.is_editable and not s.is_off and s.is_custom)
+                needed_h = max(0.0, plan.target_hours - plan.achieved_prior_hours - pinned_h)
+                min_daily_min = math.ceil((needed_h / max(1, len(unpinned_w))) * 60.0) if unpinned_w else 0
+                err_msg = tr(
+                    lang,
+                    'goals_shortfall_fixed_err_fmt',
+                    short=format_compact_hours(plan.shortfall_hours * 3600.0),
+                    target=target_str,
+                    min_daily=_format_hm_colon(min_daily_min),
+                )
+            else:
+                err_msg = tr(
+                    lang,
+                    'goals_shortfall_pinned_err_fmt',
+                    short=format_compact_hours(plan.shortfall_hours * 3600.0),
+                    target=target_str,
+                )
+
+        if err_msg:
+            self.goals_error_lbl.set_text(err_msg)
+            self._show_no_show_all_box(self.goals_error_box)
+        else:
+            self.goals_error_box.hide()
+
+        # Card 4: Off days
+        for wd, btn in self._weekly_off_buttons.items():
+            ctx = btn.get_style_context()
+            if wd in self._draft_off_weekdays:
+                ctx.add_class('active')
+            else:
+                ctx.remove_class('active')
+
         for child in self.one_off_chips_box.get_children():
             self.one_off_chips_box.remove(child)
         for iso in self._draft_skipped_dates[:3]:
@@ -1713,7 +2202,6 @@ class SettingsPanel(Gtk.Box):
             self.one_off_chips_box.pack_start(chip, False, False, 0)
         self.one_off_chips_box.show_all()
 
-        # Off-days disclosure summary (e.g. "Sat, Sun · 2 dates")
         sum_parts = []
         if self._draft_off_weekdays:
             sum_parts.append(', '.join(tr(lang, f'wd_short_{wd}') for wd in sorted(self._draft_off_weekdays)))
@@ -1721,39 +2209,18 @@ class SettingsPanel(Gtk.Box):
             n_dates = len(self._draft_skipped_dates)
             d_key = 'dates_count_one' if n_dates == 1 else 'dates_count_many'
             sum_parts.append(tr(lang, d_key, count=n_dates))
-        self.off_days_summary_lbl.set_text(' · '.join(sum_parts) if sum_parts else tr(lang, 'none_label'))
+        self.off_days_summary_lbl.set_text(' · '.join(sum_parts) if sum_parts else tr(lang, 'none_set_label'))
 
-        if not self._draft_manual_enabled and plan.pinned_weekdays and plan.unpinned_remaining_days == 0:
-            summary_txt = tr(
-                lang,
-                'goals_period_compact_all_pinned_fmt',
-                days=working_days,
-                left=format_compact_hours(rem_h * 3600.0),
-                planned=format_compact_hours(plan.pinned_remaining_hours * 3600.0),
-            )
-        else:
-            summary_txt = tr(
-                lang,
-                'goals_period_compact_fmt',
-                days=working_days,
-                left=format_compact_hours(rem_h * 3600.0),
-                per_day=format_compact_hours(per_day_h * 3600.0),
-            )
-        self.goals_summary_lbl.set_text(summary_txt)
-
-        show_summary_warn = (not self._draft_manual_enabled and plan.exceeds_24h) or (
-            working_days == 0 and rem_h > 0.0
-        )
-        sum_ctx = self.goals_summary_lbl.get_style_context()
-        if show_summary_warn:
-            sum_ctx.add_class('warning')
-        else:
-            sum_ctx.remove_class('warning')
-
+        # Transient amber warning inside Off Days card (blocked off-day)
         warn_msg = self._goals_transient_warning
-        if not warn_msg and not self._draft_manual_enabled and plan.exceeds_24h:
-            warn_msg = tr(lang, 'goals_auto_exceeds_24h_fmt', per_day=format_compact_hours(per_day_h * 3600.0))
-        elif not warn_msg and sel_wd is not None and not sel_off and not can_off:
+        if (
+            not warn_msg
+            and selected_slot is not None
+            and selected_slot.is_editable
+            and not selected_slot.is_off
+            and selected_slot.can_toggle_off
+            and not can_off
+        ):
             warn_msg = self._format_off_limit_message(off_reason, off_min_days, off_hrs)
 
         if warn_msg:
@@ -1762,6 +2229,16 @@ class SettingsPanel(Gtk.Box):
         else:
             self.goals_limit_lbl.set_text('')
             self.goals_limit_lbl.hide()
+
+        # Save button state & label
+        if plan.is_valid:
+            self.save_btn.set_sensitive(True)
+            self.save_btn.set_label(tr(lang, 'save'))
+            self.save_btn.set_tooltip_text('')
+        else:
+            self.save_btn.set_sensitive(False)
+            self.save_btn.set_label(tr(lang, 'save_fix_plan_first'))
+            self.save_btn.set_tooltip_text(err_msg)
 
     def _on_idle_time_changed(self, _spin: Gtk.SpinButton) -> None:
         if self._syncing_idle_time:
@@ -2043,9 +2520,15 @@ class SettingsPanel(Gtk.Box):
             self.browser_row,
             self.period_day_row1,
             self.period_day_row2,
+            self.period_target_stepper,
+            self.goals_mode_seg,
             self.default_target_stepper,
             self.day_target_stepper,
             self.goal_days_row,
+            self.goals_bonus_pills_box,
+            self.goals_metrics_row,
+            self.goals_plan_bar,
+            self.weekly_off_row,
             self.almost_spin,
             self.idle_time_inputs_box,
             self.overlay_size_preview,
@@ -2112,19 +2595,32 @@ class SettingsPanel(Gtk.Box):
         self.min_unit_lbl.set_text(tr(norm, 'min_short'))
 
         # Goals
-        self.daily_target_sec_lbl.set_text(tr(norm, 'daily_target_sec'))
+        self.daily_target_sec_lbl.set_text(tr(norm, 'period_target_card_sec'))
         self.reset_all_auto_btn.set_label(tr(norm, 'reset_to_auto'))
-        self.default_target_lbl.set_text(tr(norm, 'default_target_label'))
-        self.default_target_sub_lbl.set_text(tr(norm, 'default_target_applies_sub'))
-        self.goals_tap_hint_lbl.set_text(tr(norm, 'goals_tap_day_hint'))
-        self.day_off_lbl.set_text(tr(norm, 'day_off_skip_this'))
-        self.copy_workdays_btn.set_label(tr(norm, 'copy_to_workdays'))
-        self.reset_auto_btn.set_label(tr(norm, 'reset_to_auto'))
+        self.period_target_lbl.set_text(tr(norm, 'period_target_field_label'))
+        self.goals_mode_lbl.set_text(tr(norm, 'mode_label'))
+        self._goal_mode_buttons['auto'].set_label(tr(norm, 'goals_mode_auto_balance'))
+        self._goal_mode_buttons['fixed'].set_label(tr(norm, 'goals_mode_fixed_daily'))
+        self.default_target_lbl.set_text(tr(norm, 'fixed_daily_target_label'))
+        self.default_target_sub_lbl.set_text(tr(norm, 'fixed_daily_same_sub'))
+        self.goals_bonus_title_lbl.set_text(tr(norm, 'bonus_not_counted_title'))
+        self.goals_bonus_adds_lbl.set_text(tr(norm, 'bonus_adds_to_achieved'))
+        self.day_off_lbl.set_text(tr(norm, 'day_off_skip_date_label'))
+        self.copy_workdays_btn.set_label(tr(norm, 'apply_to_remaining_days'))
+        self.reset_auto_btn.set_label(tr(norm, 'unpin_back_to_auto'))
+        self.past_days_locked_lbl.set_text(tr(norm, 'past_days_locked_note'))
+        self.period_summary_sec_lbl.set_text(tr(norm, 'period_summary_sec'))
+        self._summary_metric_lbls['target'][0].set_text(tr(norm, 'metric_target'))
+        self._summary_metric_lbls['achieved'][0].set_text(tr(norm, 'metric_achieved'))
+        self._summary_metric_lbls['remaining'][0].set_text(tr(norm, 'metric_remaining'))
+        self._summary_metric_lbls['counted'][0].set_text(tr(norm, 'metric_counted_days'))
+        self.goals_plan_caption_lbl.set_text(tr(norm, 'achieved_plus_planned_caption'))
         self.off_days_sec_lbl.set_text(tr(norm, 'off_days_sec'))
-        self.off_days_title_lbl.set_text(tr(norm, 'off_days_holidays_label'))
-        self.weekly_off_lbl.set_text(tr(norm, 'weekly_off_days_label'))
-        self.skip_off_period_lbl.set_text(tr(norm, 'skip_off_in_period_label'))
-        self.skip_off_period_sub_lbl.set_text(tr(norm, 'skip_off_in_period_sub'))
+        self.off_days_title_lbl.set_text(tr(norm, 'weekly_off_and_oneoff_label'))
+        self.weekly_off_lbl.set_text(tr(norm, 'recurring_weekly_off_label'))
+        self.weekly_off_sub_lbl.set_text(tr(norm, 'recurring_weekly_off_sub'))
+        for wd in range(7):
+            self._weekly_off_buttons[wd].set_label(tr(norm, f'wd_short_{wd}'))
         self.silence_idle_off_lbl.set_text(tr(norm, 'silence_idle_off_days_label'))
         self.one_off_dates_lbl.set_text(tr(norm, 'one_off_dates_label'))
         self.add_date_btn.set_label(tr(norm, 'add_date_btn'))
@@ -2246,15 +2742,20 @@ class SettingsPanel(Gtk.Box):
         self._select_period_start_day(cfg.period_start_weekday)
 
         # Goals draft
+        self._draft_period_target_hours = max(
+            MIN_PERIOD_TARGET_HOURS,
+            min(MAX_PERIOD_TARGET_HOURS, float(cfg.period_target_hours or DEFAULT_PERIOD_TARGET_HOURS)),
+        )
         self._draft_manual_enabled = bool(cfg.manual_daily_target_enabled)
         self._draft_default_target_min = int(cfg.manual_daily_target_minutes)
         self.default_target_stepper.set_minutes(self._draft_default_target_min, notify=False)
+        self._draft_date_targets = dict(cfg.date_daily_targets)
         self._draft_day_targets = dict(cfg.manual_daily_targets)
         self._draft_off_weekdays = set(cfg.off_weekdays)
         self._draft_skipped_dates = list(cfg.skipped_dates)
-        self.skip_off_in_period_switch.set_active(cfg.skip_off_days_in_period)
+        self._draft_unskipped_dates = list(cfg.unskipped_dates)
         self.silence_idle_off_days_switch.set_active(cfg.silence_idle_on_off_days)
-        self._selected_goal_wd = None
+        self._selected_goal_date = None
         self._goals_transient_warning = ''
 
         # Alerts draft
@@ -2306,6 +2807,11 @@ class SettingsPanel(Gtk.Box):
             self.on_close_panel()
 
     def _on_save_clicked(self, _btn: Gtk.Button) -> None:
+        plan = self._compute_goals_plan()
+        if not plan.is_valid:
+            self._refresh_goals_ui()
+            return
+
         cfg = self.config_service.config
         prev_top_bar_mode = cfg.top_bar_mode
 
@@ -2314,30 +2820,26 @@ class SettingsPanel(Gtk.Box):
         cfg.show_pill_eta = self.show_pill_eta_switch.get_active()
 
         # Goals
-        cfg.manual_daily_target_enabled = bool(self._draft_manual_enabled)
-        if self._draft_manual_enabled:
-            cfg.manual_daily_target_minutes = max(
-                MIN_MANUAL_DAILY_TARGET_MINUTES,
-                min(MAX_MANUAL_DAILY_TARGET_MINUTES, self.default_target_stepper.get_minutes()),
-            )
-        else:
-            cfg.manual_daily_target_minutes = max(
-                MIN_MANUAL_DAILY_TARGET_MINUTES,
-                min(MAX_MANUAL_DAILY_TARGET_MINUTES, self._draft_default_target_min),
-            )
-        cfg.manual_daily_targets = {
-            wd: max(MIN_MANUAL_DAILY_TARGET_MINUTES, min(MAX_MANUAL_DAILY_TARGET_MINUTES, val))
-            for wd, val in sorted(self._draft_day_targets.items())
-            if 0 <= wd <= 6
-        }
-        effective_target_h = (
-            float(self._linked_state.target_hours)
-            if self._linked_state and self._linked_state.target_hours and self._linked_state.target_hours > 0
-            else float(cfg.period_target_hours)
+        cfg.period_target_hours = max(
+            plan.attendo_min_hours,
+            min(MAX_PERIOD_TARGET_HOURS, float(self._draft_period_target_hours)),
         )
-        cfg.off_weekdays = sorted(self._draft_off_weekdays)[:max_weekly_off_days(effective_target_h)]
+        cfg.manual_daily_target_enabled = bool(self._draft_manual_enabled)
+        cfg.manual_daily_target_minutes = max(
+            MIN_MANUAL_DAILY_TARGET_MINUTES,
+            min(MAX_MANUAL_DAILY_TARGET_MINUTES, self._draft_default_target_min),
+        )
+        first_slot_date = plan.slots[0].date if plan.slots else ''
+        cfg.date_daily_targets = {
+            d_iso: max(MIN_MANUAL_DAILY_TARGET_MINUTES, min(MAX_MANUAL_DAILY_TARGET_MINUTES, val))
+            for d_iso, val in sorted(self._draft_date_targets.items())
+            if not first_slot_date or d_iso >= first_slot_date
+        }
+        cfg.manual_daily_targets = {}
+        cfg.off_weekdays = sorted(self._draft_off_weekdays)[:max_weekly_off_days(cfg.period_target_hours)]
         cfg.skipped_dates = sorted(set(self._draft_skipped_dates))
-        cfg.skip_off_days_in_period = self.skip_off_in_period_switch.get_active()
+        cfg.unskipped_dates = sorted(set(self._draft_unskipped_dates))
+        cfg.skip_off_days_in_period = True
         cfg.silence_idle_on_off_days = self.silence_idle_off_days_switch.get_active()
 
         # Alerts

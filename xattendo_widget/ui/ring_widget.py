@@ -183,6 +183,21 @@ class HeaderIcon(Gtk.DrawingArea):
             ctx.stroke()
             return False
 
+        if self._icon_name == 'lock':
+            ctx.set_line_width(max(1.2, 1.4 * s))
+            # Shackle arch
+            ctx.arc(cx, cy - 1.6 * s, 2.6 * s, math.pi, 0.0)
+            ctx.stroke()
+            ctx.move_to(cx - 2.6 * s, cy - 1.6 * s)
+            ctx.line_to(cx - 2.6 * s, cy - 0.2 * s)
+            ctx.move_to(cx + 2.6 * s, cy - 1.6 * s)
+            ctx.line_to(cx + 2.6 * s, cy - 0.2 * s)
+            ctx.stroke()
+            # Rounded body
+            _rounded_rect(ctx, cx - 4.2 * s, cy - 0.3 * s, 8.4 * s, 6.2 * s, 1.4 * s)
+            ctx.stroke()
+            return False
+
         if self._icon_name == 'external_link':
             ctx.set_line_width(max(1.3, 1.5 * s))
             # Open square (bottom-left)
@@ -396,7 +411,7 @@ class DayTimeline(Gtk.DrawingArea):
 
         # Time tick labels (#9AA9C0)
         zone = campus_zone()
-        ctx.select_font_face('DejaVu Sans Mono', cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
+        ctx.select_font_face('JetBrains Mono', cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
         ctx.set_font_size(10.0)
         ctx.set_source_rgb(0.604, 0.663, 0.753)
 
@@ -510,6 +525,72 @@ class HoverProgressBar(Gtk.DrawingArea):
         return False
 
 
+class GoalPlanProgressBar(Gtk.DrawingArea):
+    """Dual-segment horizontal bar showing achieved progress (cyan) + planned remaining (muted blue or crimson)."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._achieved_frac: float = 0.0
+        self._planned_frac: float = 0.0
+        self._is_shortfall: bool = False
+        self.set_size_request(-1, 10)
+        self.connect('draw', self._on_draw)
+
+    def set_fractions(
+        self,
+        achieved_frac: float,
+        planned_frac: float,
+        is_shortfall: bool = False,
+    ) -> None:
+        ach = max(0.0, min(1.0, float(achieved_frac)))
+        pln = max(ach, max(0.0, min(1.0, float(planned_frac))))
+        short = bool(is_shortfall)
+        if (
+            abs(ach - self._achieved_frac) >= 0.002
+            or abs(pln - self._planned_frac) >= 0.002
+            or short != self._is_shortfall
+        ):
+            self._achieved_frac = ach
+            self._planned_frac = pln
+            self._is_shortfall = short
+            self.queue_draw()
+
+    def _on_draw(self, _widget, ctx: cairo.Context) -> bool:
+        w = float(self.get_allocated_width())
+        h = float(self.get_allocated_height())
+        if w <= 8 or h <= 4:
+            return False
+
+        ctx.set_antialias(cairo.ANTIALIAS_BEST)
+        bar_h = 7.0
+        y = (h - bar_h) / 2.0
+        r = bar_h / 2.0
+
+        # Trough (#1E2A40)
+        ctx.set_source_rgb(0.118, 0.165, 0.251)
+        _rounded_rect(ctx, 0.0, y, w, bar_h, r)
+        ctx.fill()
+
+        # Segment 2: Planned total (soft steel-blue or muted crimson on shortfall)
+        if self._planned_frac > 0.0:
+            pw = max(bar_h, min(w, w * self._planned_frac))
+            if self._is_shortfall:
+                ctx.set_source_rgba(0.937, 0.267, 0.267, 0.45)
+            else:
+                ctx.set_source_rgba(0.310, 0.702, 1.000, 0.35)
+            _rounded_rect(ctx, 0.0, y, pw, bar_h, r)
+            ctx.fill()
+
+        # Segment 1: Achieved (bright cyan #4FB3FF)
+        if self._achieved_frac > 0.0:
+            aw = max(bar_h, min(w, w * self._achieved_frac))
+            ctx.set_source_rgb(0.310, 0.702, 1.000)
+            _rounded_rect(ctx, 0.0, y, aw, bar_h, r)
+            ctx.fill()
+
+        return False
+
+
 class CountedDaysBar(Gtk.DrawingArea):
     """7-segment horizontal progress indicator with numbered/initialed days, off-day markers, and active highlight."""
 
@@ -566,7 +647,7 @@ class CountedDaysBar(Gtk.DrawingArea):
         seg_w = max(4.0, (w - gap * (self._total - 1)) / self._total)
         cur_idx = (self._current_day - 1) if self._current_day is not None else -1
 
-        ctx.select_font_face('DejaVu Sans Mono', cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
+        ctx.select_font_face('JetBrains Mono', cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
         ctx.set_font_size(9.0)
 
         for i in range(self._total):
@@ -687,7 +768,7 @@ class CircularAvatar(Gtk.DrawingArea):
             ctx.set_source_rgb(0.082, 0.161, 0.259)  # #152942
             ctx.paint()
             ctx.set_source_rgb(0.376, 0.647, 0.980)  # #60a5fa
-            ctx.select_font_face('Sans', cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
+            ctx.select_font_face('JetBrains Mono', cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
             ctx.set_font_size(r * 0.8)
             ext = ctx.text_extents(self._fallback_initials)
             ctx.move_to(cx - ext.width / 2.0 - ext.x_bearing, cy - ext.height / 2.0 - ext.y_bearing)

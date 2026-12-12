@@ -967,6 +967,7 @@ class PillWindow(Gtk.Window):
             campus_today(),
             cfg.off_weekdays,
             cfg.skipped_dates,
+            cfg.unskipped_dates,
         ):
             return False
         if self._x11_monitor is not None and self._x11_monitor.screensaver_active:
@@ -1103,7 +1104,9 @@ class PillWindow(Gtk.Window):
             off_weekdays=cfg.off_weekdays,
             skipped_dates=cfg.skipped_dates,
             manual_daily_targets=cfg.manual_daily_targets,
-            skip_off_days_in_period=cfg.skip_off_days_in_period,
+            skip_off_days_in_period=True,
+            date_daily_targets=cfg.date_daily_targets,
+            unskipped_dates=cfg.unskipped_dates,
         )
         p_net, target_h, p_start, _p_end, pct, _left_h = merge_period_progress(
             local.period.net_seconds,

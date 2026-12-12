@@ -23,6 +23,7 @@ from xattendo_widget.core.calculator import (
     format_hm,
     format_hms,
     merge_period_progress,
+    resolve_effective_period_target,
 )
 from xattendo_widget.i18n import format_short_date, is_rtl, tr
 from xattendo_widget.models import LinkedAccountsState, LocalTrackerSnapshot
@@ -433,8 +434,22 @@ class PopupWindow(Gtk.Window):
         self.today_hover_badge.set_direction(Gtk.TextDirection.LTR)
         self.today_hover_badge.set_no_show_all(True)
         self.today_hover_badge.set_valign(Gtk.Align.CENTER)
+
+        self.today_locked_badge = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=5)
+        self.today_locked_badge.get_style_context().add_class('xattendo-locked-pill')
+        self.today_locked_badge.set_direction(Gtk.TextDirection.LTR)
+        self.today_locked_badge.set_no_show_all(True)
+        self.today_locked_badge.set_valign(Gtk.Align.CENTER)
+        self.today_locked_icon = HeaderIcon('lock', size=11)
+        self.today_locked_lbl = Gtk.Label(label='', xalign=0)
+        self.today_locked_lbl.set_direction(Gtk.TextDirection.LTR)
+        self.today_locked_lbl.get_style_context().add_class('xattendo-locked-pill-text')
+        self.today_locked_badge.pack_start(self.today_locked_icon, False, False, 0)
+        self.today_locked_badge.pack_start(self.today_locked_lbl, False, False, 0)
+
         t_foot.pack_start(self.today_bottom_lbl, True, True, 0)
         t_foot.pack_end(self.today_hover_badge, False, False, 0)
+        t_foot.pack_end(self.today_locked_badge, False, False, 0)
         today_card.pack_start(t_foot, False, False, 0)
 
         page.pack_start(self._wrap_hover_card('today', today_card), False, False, 0)
@@ -576,7 +591,7 @@ class PopupWindow(Gtk.Window):
             self._reset_hover_states()
             self.main_header_wrap.hide()
             self.settings_panel.sync_and_reset(linked=self._last_linked, local=self._last_local)
-            self.card.set_size_request(440, -1)
+            self.card.set_size_request(460, -1)
             self.settings_panel.show_all()
             self.settings_panel._refresh_goals_ui()
             self.settings_panel._refresh_idle_flash_ui(self.settings_panel.idle_flash_switch.get_active())
@@ -705,6 +720,7 @@ class PopupWindow(Gtk.Window):
             self.today_right_lbl,
             self.today_bottom_lbl,
             self.today_hover_badge,
+            self.today_locked_badge,
             self.period_right_lbl,
             self.period_bottom_lbl,
             self.period_hover_badge,
@@ -813,6 +829,7 @@ class PopupWindow(Gtk.Window):
         hovered = self._card_hovered['today']
         daily = st['daily']
         today_net = st['today_net']
+        today_locked = st.get('today_locked', 0.0)
         now_ts = st['now_ts']
         daily_done_at = st['daily_done_at']
         live_session = st['live_session']
@@ -855,9 +872,17 @@ class PopupWindow(Gtk.Window):
             else:
                 self.today_bottom_lbl.set_markup(f'<b>{logged_esc}</b>')
             self.today_hover_badge.hide()
+            if today_locked >= 1.0 or locked_now:
+                self.today_locked_lbl.set_text(f"{tr(lang, 'locked_label')} {format_hms(today_locked)}")
+                self.today_locked_icon.show()
+                self.today_locked_lbl.show()
+                self.today_locked_badge.show()
+            else:
+                self.today_locked_badge.hide()
             return
 
         # Hovered state
+        self.today_locked_badge.hide()
         r_ctx.add_class('xattendo-live-status')
         hms = format_hms(today_net)
         if live_session and locked_now:
@@ -916,6 +941,7 @@ class PopupWindow(Gtk.Window):
         remaining_days = st['remaining_days']
         p_hours = p_net / 3600.0
         reached = p_hours >= target_h or left_h <= 0.0
+        attendo_min_h = st.get('attendo_min_h', 30.0)
 
         r_ctx = self.period_right_lbl.get_style_context()
         for cls in ('xattendo-pct-pill', 'xattendo-stat-green'):
@@ -931,12 +957,18 @@ class PopupWindow(Gtk.Window):
 
             logged_esc = GLib.markup_escape_text(format_compact_hours(p_net))
             target_esc = GLib.markup_escape_text(format_compact_hours(target_h * 3600.0))
+            min_suffix = ''
+            if target_h > attendo_min_h + 0.01:
+                min_badge = GLib.markup_escape_text(
+                    tr(lang, 'attendo_min_badge_fmt', min_h=format_compact_hours(attendo_min_h * 3600.0))
+                )
+                min_suffix = f" <span foreground='#64748B'>({min_badge})</span>"
             self.period_bottom_lbl.set_markup(
                 tr(
                     lang,
                     'active_of_target',
                     logged=f'<b>{logged_esc}</b>',
-                    target=f"<span foreground='#9AA9C0'>{target_esc}</span>",
+                    target=f"<span foreground='#9AA9C0'>{target_esc}</span>{min_suffix}",
                 )
             )
             self.period_hover_badge.hide()
@@ -1041,7 +1073,7 @@ class PopupWindow(Gtk.Window):
             self.status_pill.set_text(f"● {tr(lang, 'status_idle').capitalize()}")
 
         # Today Strip & Daily Target
-        today_net, _today_gross, _today_locked = compute_effective_today_metrics(local, linked)
+        today_net, _today_gross, today_locked = compute_effective_today_metrics(local, linked)
         daily = calculate_daily_average_target(
             local,
             linked,
@@ -1052,7 +1084,9 @@ class PopupWindow(Gtk.Window):
             off_weekdays=cfg.off_weekdays,
             skipped_dates=cfg.skipped_dates,
             manual_daily_targets=cfg.manual_daily_targets,
-            skip_off_days_in_period=cfg.skip_off_days_in_period,
+            skip_off_days_in_period=True,
+            date_daily_targets=cfg.date_daily_targets,
+            unskipped_dates=cfg.unskipped_dates,
         )
         day_num, total_days, today_counted = compute_current_period_day(local, linked)
         self.today_date_lbl.set_text(
@@ -1083,6 +1117,7 @@ class PopupWindow(Gtk.Window):
             default_start=local.period_start,
             default_end=local.period_end,
         )
+        _eff_h, attendo_min_h = resolve_effective_period_target(cfg.period_target_hours, linked)
         self.period_range_lbl.set_text(
             tr(lang, 'attendo_period_range', start=p_start[5:10] if p_start else '—', end=p_end[5:10] if p_end else '—')
         )
@@ -1097,6 +1132,7 @@ class PopupWindow(Gtk.Window):
             p_start,
             off_weekdays=cfg.off_weekdays,
             skipped_dates=cfg.skipped_dates,
+            unskipped_dates=cfg.unskipped_dates,
         )
         start_wd = 0
         if p_start and len(p_start) >= 10:
@@ -1145,12 +1181,14 @@ class PopupWindow(Gtk.Window):
         self._render_state = {
             'daily': daily,
             'today_net': today_net,
+            'today_locked': today_locked,
             'now_ts': local.now_ts,
             'daily_done_at': daily_done_at,
             'live_session': live_session,
             'locked_now': locked_now,
             'p_net': p_net,
             'target_h': target_h,
+            'attendo_min_h': attendo_min_h,
             'period_pct': pct,
             'left_h': left_h,
             'remaining_days': daily.remaining_days,

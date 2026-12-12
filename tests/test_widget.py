@@ -45,6 +45,7 @@ from xattendo_widget.core.calculator import (
     compute_auto_daily_plan,
     compute_current_period_day,
     compute_effective_today_metrics,
+    compute_period_goals_plan,
     compute_period_skipped_indices,
     format_compact_hours,
     format_dec_hours,
@@ -54,6 +55,7 @@ from xattendo_widget.core.calculator import (
     max_weekly_off_days,
     merge_period_progress,
     min_working_days_for_hours,
+    resolve_effective_period_target,
     resolve_period_bounds,
 )
 from xattendo_widget.i18n import STRINGS, format_date, format_short_date, is_rtl, normalize_lang, tr
@@ -203,10 +205,13 @@ class TestXattendoWidget(unittest.TestCase):
                 pill = ctrl.pill
                 self.assertIsNotNone(pill)
                 cfg = pill.config_service.config
+                cfg.period_target_hours = 30.0
                 cfg.manual_daily_target_enabled = False
                 cfg.manual_daily_targets = {}
+                cfg.date_daily_targets = {}
                 cfg.off_weekdays = []
                 cfg.skipped_dates = []
+                cfg.unskipped_dates = []
                 cfg.pill_display_mode = 'time'
                 cfg.show_daily_finish_on_pill = True
                 pill._on_tick()
@@ -237,6 +242,8 @@ class TestXattendoWidget(unittest.TestCase):
                     # Default state (no hover)
                     self.assertIn('%', pill.popup_win.today_right_lbl.get_text())
                     self.assertFalse(pill.popup_win.today_hover_badge.get_visible())
+                    self.assertTrue(pill.popup_win.today_locked_badge.get_visible())
+                    self.assertIn('Locked', pill.popup_win.today_locked_lbl.get_text())
                     self.assertFalse(pill.popup_win.daily_progress._hovered)
                     self.assertIn('%', pill.popup_win.period_right_lbl.get_text())
                     self.assertFalse(pill.popup_win.period_hover_badge.get_visible())
@@ -251,6 +258,7 @@ class TestXattendoWidget(unittest.TestCase):
                     self.assertTrue(pill.popup_win.daily_progress._hovered)
                     self.assertIn('live', pill.popup_win.today_right_lbl.get_text())
                     self.assertIn('left', pill.popup_win.today_bottom_lbl.get_text())
+                    self.assertFalse(pill.popup_win.today_locked_badge.get_visible())
                     self.assertTrue(pill.popup_win.today_hover_badge.get_visible())
                     self.assertIn('Done at', pill.popup_win.today_hover_badge.get_text())
 
@@ -388,7 +396,7 @@ class TestXattendoWidget(unittest.TestCase):
                         pill.settings_win.day_editor_revealer,
                     ):
                         self.assertFalse(rev.get_reveal_child())
-                    self.assertIsNone(pill.settings_win._selected_goal_wd)
+                    self.assertIsNone(pill.settings_win._selected_goal_date)
                     self.assertEqual(set(pill.settings_win._tab_buttons.keys()), {'general', 'goals', 'alerts', 'about'})
                     for tab_name in ('general', 'goals', 'alerts', 'about'):
                         pill.settings_win._switch_tab(tab_name)
@@ -410,20 +418,22 @@ class TestXattendoWidget(unittest.TestCase):
                         '_overlay_size_preset_buttons',
                         'idle_preview_btn',
                         '_overlay_color_buttons',
+                        'period_target_stepper',
                         'default_target_stepper',
                         'day_target_stepper',
-                        '_goal_day_tiles',
+                        '_goal_slot_tiles',
+                        '_goal_mode_buttons',
+                        '_weekly_off_buttons',
                         'day_off_switch',
-                        'skip_off_in_period_switch',
                         'silence_idle_off_days_switch',
-                        'goals_summary_lbl',
+                        'goals_summary_box',
                         'sound_switch',
                         'sound_preset_combo',
                         'sound_volume_scale',
                         'sound_test_btn',
                     ):
                         self.assertTrue(hasattr(pill.settings_win, attr))
-                    self.assertEqual(set(pill.settings_win._goal_day_tiles.keys()), {0, 1, 2, 3, 4, 5, 6})
+                    self.assertEqual(len(pill.settings_win._goal_slot_tiles), 7)
                     self.assertEqual(set(pill.settings_win._overlay_size_preset_buttons.keys()), {'small', 'medium', 'large', 'full'})
                     from gi.repository import Gtk as _Gtk
                     self.assertEqual(pill.popup_win.pin_icon.get_halign(), _Gtk.Align.CENTER)
@@ -818,8 +828,22 @@ class TestXattendoWidget(unittest.TestCase):
         self.assertAlmostEqual(d_act.fraction, 0.7, places=2)
         self.assertFalse(d_act.done)
 
-        # Period already complete (24h prior) -> done=True immediately
+        # Target < 30h is clamped to 30h hard floor; 30h prior -> done=True immediately
         linked.target_hours = 24.0
+        d_clamped = calculate_daily_average_target(local, linked, 0.0, today_iso=day_after_4)
+        self.assertAlmostEqual(d_clamped.remaining_period_hours, 6.0, places=2)
+        self.assertFalse(d_clamped.done)
+
+        linked.current_period = AttendancePeriod(
+            label='Current period',
+            start=linked.current_period.start,
+            end=linked.current_period.end,
+            total=30.0,
+            days=[
+                *linked.current_period.days[:-1],
+                AttendanceDay(linked.current_period.days[-1].date, 12.0, True),
+            ],
+        )
         d_full = calculate_daily_average_target(local, linked, 0.0, today_iso=day_after_4)
         self.assertEqual(d_full.daily_target_seconds, 0.0)
         self.assertEqual(d_full.fraction, 1.0)
@@ -2034,9 +2058,9 @@ class TestXattendoWidget(unittest.TestCase):
                     pill.config_service.config.silence_idle_on_off_days = False
                     self.assertTrue(pill._should_idle_flash(locked_now=False))
 
-                # Stepping default_target_stepper switches Goals mode to Manual
+                # Switching Goals mode to Fixed enables manual daily mode
                 pill.settings_win._draft_manual_enabled = False
-                pill.settings_win.default_target_stepper.plus_btn.clicked()
+                pill.settings_win._goal_mode_buttons['fixed'].clicked()
                 self.assertTrue(pill.settings_win._draft_manual_enabled)
 
                 # IdleFlashOverlay live allocation matches 100% and 50% of primary monitor
@@ -2122,7 +2146,7 @@ class TestXattendoWidget(unittest.TestCase):
         self.assertEqual(min_working_days_for_hours(24.0), 1)
         self.assertEqual(min_working_days_for_hours(30.0), 2)
         self.assertEqual(min_working_days_for_hours(50.0), 3)
-        self.assertEqual(max_weekly_off_days(24.0), 6)
+        self.assertEqual(max_weekly_off_days(24.0), 5)  # 30h hard floor -> min 2 working days -> max 5 off days
         self.assertEqual(max_weekly_off_days(30.0), 5)
         self.assertEqual(max_weekly_off_days(50.0), 4)
 
@@ -2313,7 +2337,8 @@ class TestXattendoWidget(unittest.TestCase):
         self.assertTrue(d_thu.is_manual_target)
         self.assertAlmostEqual(d_thu.daily_target_seconds, 345 * 60.0, places=1)
 
-        # Day 3 (Sat 2026-12-12, after Fri off): Thu missed target (only 2.0h logged) -> 28h / 5 = 5.6h (5h 36m)
+        # Day 3 (Sat 2026-12-12, after Fri off): 1 counted day (Thu 10) -> 6 remaining slots (Sat 12..Thu 17)
+        # Thu missed target (only 2.0h logged) -> 28h / 6 = 4.667h; date-scoped override on Dec 10 does not leak to Dec 17
         linked.current_period = AttendancePeriod(
             label='Current period',
             start='2026-12-10',
@@ -2326,25 +2351,25 @@ class TestXattendoWidget(unittest.TestCase):
             linked,
             today_iso='2026-12-12',
             off_weekdays=[4],
-            manual_daily_targets={3: 345},
+            date_daily_targets={'2026-12-10': 345},
         )
-        self.assertEqual(plan_sat_miss.working_days, 5)
-        self.assertEqual(len(plan_sat_miss.working_dates), 5)
+        self.assertEqual(plan_sat_miss.working_days, 6)
+        self.assertEqual(len(plan_sat_miss.working_dates), 6)
         self.assertEqual(plan_sat_miss.pinned_weekdays, ())
         self.assertAlmostEqual(plan_sat_miss.remaining_period_hours, 28.0, places=2)
-        self.assertAlmostEqual(plan_sat_miss.auto_per_day_hours, 28.0 / 5.0, places=3)
+        self.assertAlmostEqual(plan_sat_miss.auto_per_day_hours, 28.0 / 6.0, places=3)
         d_sat_miss = calculate_daily_average_target(
             local,
             linked,
             0.0,
             today_iso='2026-12-12',
             off_weekdays=[4],
-            manual_daily_targets={3: 345},
+            date_daily_targets={'2026-12-10': 345},
         )
         self.assertFalse(d_sat_miss.is_manual_target)
-        self.assertAlmostEqual(d_sat_miss.daily_target_seconds, (28.0 / 5.0) * 3600.0, places=1)
+        self.assertAlmostEqual(d_sat_miss.daily_target_seconds, (28.0 / 6.0) * 3600.0, places=1)
 
-        # Day 3 (Sat 2026-12-12): Thu exceeded target (8.0h logged) -> 22h / 5 = 4.4h (4h 24m)
+        # Day 3 (Sat 2026-12-12): Thu exceeded target (8.0h logged) -> 22h / 6 = 3.667h
         linked.current_period = AttendancePeriod(
             label='Current period',
             start='2026-12-10',
@@ -2357,10 +2382,10 @@ class TestXattendoWidget(unittest.TestCase):
             linked,
             today_iso='2026-12-12',
             off_weekdays=[4],
-            manual_daily_targets={3: 345},
+            date_daily_targets={'2026-12-10': 345},
         )
         self.assertAlmostEqual(plan_sat_over.remaining_period_hours, 22.0, places=2)
-        self.assertAlmostEqual(plan_sat_over.auto_per_day_hours, 22.0 / 5.0, places=3)
+        self.assertAlmostEqual(plan_sat_over.auto_per_day_hours, 22.0 / 6.0, places=3)
 
         # 8. GTK UI tests for Auto-rebalance and Off-days limit
         if os.environ.get('DISPLAY'):
@@ -2385,45 +2410,212 @@ class TestXattendoWidget(unittest.TestCase):
                     sw.open_window(linked_ui, local)
                     sw._draft_off_weekdays = {5, 6}
                     sw._draft_skipped_dates = []
-                    sw._draft_day_targets = {0: 480, 1: 480}
+                    sw._draft_unskipped_dates = []
+                    sw._draft_date_targets = {'2026-11-23': 480, '2026-11-24': 480}
+                    sw._draft_day_targets = {}
                     sw._draft_manual_enabled = True
                     sw._refresh_goals_ui()
 
                     # Clicking Reset to auto keeps Mon/Tue=8h and recalculates Wed/Thu/Fri to 4h 40m
                     sw.reset_all_auto_btn.clicked()
                     self.assertFalse(sw._draft_manual_enabled)
-                    self.assertEqual(sw._draft_day_targets, {0: 480, 1: 480})
-                    self.assertEqual(sw._goal_day_tiles[0][2].get_text(), '8h 00')
-                    self.assertEqual(sw._goal_day_tiles[2][2].get_text(), '4h 40')
+                    self.assertEqual(sw._draft_date_targets, {'2026-11-23': 480, '2026-11-24': 480})
+                    self.assertEqual(sw._goal_slot_tiles[0][2].get_text(), '8h 00')
+                    self.assertEqual(sw._goal_slot_tiles[2][2].get_text(), '4h 40')
 
                     # Clicking day tile opens day editor; clicking same tile again closes it
-                    self.assertIsNone(sw._selected_goal_wd)
+                    self.assertIsNone(sw._selected_goal_date)
                     self.assertFalse(sw.day_editor_revealer.get_reveal_child())
-                    sw._select_goal_day(2)
-                    self.assertEqual(sw._selected_goal_wd, 2)
+                    sw._select_goal_slot(2)
+                    self.assertEqual(sw._selected_goal_date, '2026-11-25')
                     self.assertTrue(sw.day_editor_revealer.get_reveal_child())
                     sw.day_target_stepper.plus_btn.clicked()
                     self.assertFalse(sw._draft_manual_enabled)
-                    self.assertIn(2, sw._draft_day_targets)
-                    sw._select_goal_day(2)
-                    self.assertIsNone(sw._selected_goal_wd)
+                    self.assertIn('2026-11-25', sw._draft_date_targets)
+                    sw._select_goal_slot(2)
+                    self.assertIsNone(sw._selected_goal_date)
                     self.assertFalse(sw.day_editor_revealer.get_reveal_child())
 
                     # When ALL remaining working days are overridden, clicking Reset to auto clears overrides
-                    sw._draft_day_targets = {0: 360, 1: 360, 2: 360, 3: 360, 4: 360}
+                    sw._draft_date_targets = {
+                        '2026-11-23': 360,
+                        '2026-11-24': 360,
+                        '2026-11-25': 360,
+                        '2026-11-26': 360,
+                        '2026-11-27': 360,
+                    }
                     sw._draft_manual_enabled = True
                     sw._refresh_goals_ui()
                     sw.reset_all_auto_btn.clicked()
-                    self.assertEqual(sw._draft_day_targets, {})
-                    self.assertEqual(sw._goal_day_tiles[0][2].get_text(), '6h 00')
+                    self.assertEqual(sw._draft_date_targets, {})
+                    self.assertEqual(sw._goal_slot_tiles[0][2].get_text(), '6h 00')
 
                     # Turning 5 days off leaves 2 working days -> 6th day off switch is blocked
                     sw._draft_off_weekdays = {0, 1, 2, 5, 6}
-                    sw._select_goal_day(3)
+                    sw._select_goal_slot(3)
                     sw._refresh_goals_ui()
                     self.assertFalse(sw.day_off_switch.get_sensitive())
                     self.assertTrue(sw.goals_limit_lbl.get_visible())
                     self.assertEqual(len(sw._draft_off_weekdays), 5)
+                    sw.close_window()
+            finally:
+                if ctrl.pill is not None:
+                    ctrl.pill.cleanup()
+
+    def test_goals_tab_30h_floor_bonus_days_surplus_and_validation(self):
+        # 1. 30h hard floor & personal target > 30h honored everywhere
+        self.assertEqual(resolve_effective_period_target(10.0, None), (30.0, 30.0))
+        self.assertEqual(resolve_effective_period_target(40.0, None), (40.0, 30.0))
+        clamped_cfg = UserConfig.from_dict({
+            'periodTargetHours': 10.0,
+            'dateDailyTargets': {'2026-12-10': 600, 'bad': 120},
+            'unskippedDates': ['2026-12-13T10:00:00Z', 'invalid'],
+        })
+        self.assertEqual(clamped_cfg.period_target_hours, 30.0)
+        self.assertEqual(clamped_cfg.date_daily_targets, {'2026-12-10': 600})
+        self.assertEqual(clamped_cfg.unskipped_dates, ['2026-12-13'])
+
+        local, linked = build_simulated_local_and_linked('active')
+        linked.target_hours = 30.0
+        # 2. Past counted days locked, uncounted ("didn't eat") bonus day adds hours without consuming 7 counted days
+        # Mon Nov 23 (6h, counted), Tue Nov 24 (4h, NOT counted bonus), Wed Nov 25 (6h, counted)
+        # Today = Thu Nov 26. Counted so far = 2/7 -> 5 slots left (Thu Nov 26 .. Mon Nov 30; note Mon Nov 30 repeats Mon!)
+        linked.current_period = AttendancePeriod(
+            label='Current period',
+            start='2026-11-23',
+            end='2026-11-29',
+            total=16.0,
+            days=[
+                AttendanceDay('2026-11-23', 6.0, True),
+                AttendanceDay('2026-11-24', 4.0, False),
+                AttendanceDay('2026-11-25', 6.0, True),
+            ],
+        )
+        # Personal target = 35h; achieved prior = 16h (12h counted + 4h bonus); remaining = 19h across 5 slots (Thu..Mon)
+        # Pin Thu Nov 26 = 10h (600m) -> remaining 9h across 4 future slots = 2.25h/day
+        plan = compute_period_goals_plan(
+            local,
+            linked,
+            today_net_sec=0.0,
+            fallback_target_hours=35.0,
+            today_iso='2026-11-26',
+            date_daily_targets={'2026-11-26': 600},
+        )
+        self.assertEqual(plan.attendo_min_hours, 30.0)
+        self.assertEqual(plan.target_hours, 35.0)
+        self.assertAlmostEqual(plan.achieved_prior_hours, 16.0, places=2)
+        self.assertEqual(len(plan.bonus_days), 1)
+        self.assertEqual(plan.bonus_days[0].date, '2026-11-24')
+        self.assertAlmostEqual(plan.bonus_days[0].hours, 4.0, places=2)
+        self.assertEqual(plan.counted_days_so_far, 2)
+        self.assertEqual(len(plan.slots), 7)
+        self.assertEqual(plan.slots[0].status, 'past_done')
+        self.assertFalse(plan.slots[0].is_editable)
+        self.assertFalse(plan.slots[0].can_toggle_off)
+        self.assertEqual(plan.slots[1].status, 'past_done')
+        self.assertEqual(plan.slots[2].date, '2026-11-26')
+        self.assertEqual(plan.slots[2].status, 'today')
+        self.assertAlmostEqual(plan.today_target_hours, 10.0, places=2)
+        # Mon Nov 30 (slot 6) is NOT confused with past Mon Nov 23 and gets auto 2.25h
+        self.assertEqual(plan.slots[6].date, '2026-11-30')
+        self.assertAlmostEqual(plan.slots[6].target_hours, 2.25, places=2)
+        self.assertTrue(plan.is_valid)
+
+        # 3. Live today surplus reduces future days while keeping today's target stable
+        plan_surplus = compute_period_goals_plan(
+            local,
+            linked,
+            today_net_sec=12.0 * 3600.0,  # 2h surplus over 10h today target
+            fallback_target_hours=35.0,
+            today_iso='2026-11-26',
+            date_daily_targets={'2026-11-26': 600},
+        )
+        self.assertAlmostEqual(plan_surplus.today_target_hours, 10.0, places=2)
+        self.assertAlmostEqual(plan_surplus.today_surplus_hours, 2.0, places=2)
+        self.assertAlmostEqual(plan_surplus.auto_per_day_hours, 7.0 / 4.0, places=2)
+
+        # 4. Fixed mode shortfall (< 30h planned) is invalid and blocks off-day removal
+        plan_short = compute_period_goals_plan(
+            local,
+            linked,
+            today_net_sec=0.0,
+            fallback_target_hours=30.0,
+            today_iso='2026-11-26',
+            manual_daily_target_enabled=True,
+            manual_daily_target_minutes=120,  # 5 * 2h = 10h + 16h prior = 26h < 30h
+        )
+        self.assertFalse(plan_short.is_valid)
+        self.assertEqual(plan_short.invalid_reason, 'shortfall')
+        self.assertAlmostEqual(plan_short.shortfall_hours, 4.0, places=2)
+
+        ok_short, reason_short, _, _ = can_add_off_day(
+            local,
+            linked,
+            today_iso='2026-11-26',
+            manual_daily_target_enabled=True,
+            manual_daily_target_minutes=180,  # 5 * 3h = 15h + 16h = 31h (ok), removing 1 day -> 28h < 30h
+            add_skipped_date='2026-11-27',
+        )
+        self.assertFalse(ok_short)
+        self.assertEqual(reason_short, 'shortfall_limit')
+
+        # 5. unskipped_dates overrides recurring off_weekdays for a single date
+        plan_unskip = compute_period_goals_plan(
+            local,
+            linked,
+            today_net_sec=0.0,
+            fallback_target_hours=30.0,
+            today_iso='2026-11-26',
+            off_weekdays=[5, 6],  # Sat, Sun off
+            unskipped_dates=['2026-11-28'],  # Work this Saturday only
+        )
+        sat_slot = next(s for s in plan_unskip.slots if s.date == '2026-11-28')
+        self.assertFalse(sat_slot.is_off)
+
+        # 6. GTK UI: past tile is read-only, shortfall disables Save button
+        if os.environ.get('DISPLAY'):
+            from run import AppController
+            ctrl = AppController(simulate='active')
+            try:
+                pill = ctrl.pill
+                sw = pill.settings_win
+                with patch('xattendo_widget.core.calculator.campus_today', return_value=datetime.date(2026, 11, 26)):
+                    sw.open_window(linked, local)
+                    sw._draft_off_weekdays = set()
+                    sw._draft_skipped_dates = []
+                    sw._draft_unskipped_dates = []
+                    sw._draft_date_targets = {}
+                    sw._refresh_goals_ui()
+                    self.assertTrue(sw.goals_bonus_box.get_visible())
+                    self.assertTrue(sw.goals_bonus_title_lbl.get_visible())
+                    self.assertTrue(sw.save_btn.get_sensitive())
+                    self.assertIn('Attendo min', sw.attendo_min_badge.get_text())
+                    self.assertEqual(sw.goals_status_pill.get_text(), 'Plan meets target ✓')
+                    self.assertFalse(sw.goals_error_box.get_visible())
+
+                    # Selecting past counted tile shows read-only notice and hides editable controls
+                    sw._select_goal_slot(0)
+                    self.assertTrue(sw.day_editor_revealer.get_reveal_child())
+                    self.assertTrue(sw.day_editor_readonly_lbl.get_visible())
+                    self.assertFalse(sw.day_editor_controls_box.get_visible())
+
+                    # Pinning an upcoming tile applies .pinned class and shows rebalance banner
+                    sw._select_goal_slot(3)
+                    self.assertTrue(sw.day_target_stepper.get_visible())
+                    self.assertTrue(sw.day_off_switch.get_visible())
+                    sw.day_target_stepper.plus_btn.clicked()
+                    self.assertTrue(sw._goal_slot_tiles[3][0].get_style_context().has_class('pinned'))
+                    self.assertTrue(sw.day_rebalance_banner.get_visible())
+                    self.assertIn('rebalance', sw.day_rebalance_banner.get_text())
+
+                    # Switching to Fixed 2h/day triggers shortfall, shows error box, and disables Save
+                    sw._draft_default_target_min = 120
+                    sw._goal_mode_buttons['fixed'].clicked()
+                    self.assertFalse(sw.save_btn.get_sensitive())
+                    self.assertEqual(sw.save_btn.get_label(), 'Save (fix plan first)')
+                    self.assertTrue(sw.goals_error_box.get_visible())
+                    self.assertTrue(sw.goals_error_lbl.get_visible())
+                    self.assertIn('Plan short by', sw.goals_status_pill.get_text())
                     sw.close_window()
             finally:
                 if ctrl.pill is not None:

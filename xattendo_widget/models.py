@@ -24,11 +24,13 @@ from xattendo_widget.constants import (
     MAX_IDLE_OVERLAY_OPACITY,
     MAX_IDLE_OVERLAY_SIZE_PCT,
     MAX_MANUAL_DAILY_TARGET_MINUTES,
+    MAX_PERIOD_TARGET_HOURS,
     MAX_SOUND_VOLUME,
     MIN_IDLE_FLASH_SECONDS,
     MIN_IDLE_OVERLAY_OPACITY,
     MIN_IDLE_OVERLAY_SIZE_PCT,
     MIN_MANUAL_DAILY_TARGET_MINUTES,
+    MIN_PERIOD_TARGET_HOURS,
     MIN_SOUND_VOLUME,
     VALID_SOUND_PRESETS,
 )
@@ -58,7 +60,8 @@ def parse_hex_color(hex_color: str) -> Tuple[float, float, float]:
 
 
 def _max_weekly_off_days_for_target(target_hours: float) -> int:
-    req = min(7, max(1, math.ceil(max(1.0, float(target_hours or DEFAULT_PERIOD_TARGET_HOURS)) / 24.0)))
+    eff = max(MIN_PERIOD_TARGET_HOURS, float(target_hours or DEFAULT_PERIOD_TARGET_HOURS))
+    req = min(7, max(1, math.ceil(eff / 24.0)))
     return max(0, 7 - req)
 
 
@@ -92,8 +95,10 @@ class UserConfig:
     manual_daily_target_enabled: bool = False
     manual_daily_target_minutes: int = DEFAULT_MANUAL_DAILY_TARGET_MINUTES
     manual_daily_targets: Dict[int, int] = field(default_factory=dict)
+    date_daily_targets: Dict[str, int] = field(default_factory=dict)
     off_weekdays: List[int] = field(default_factory=list)
     skipped_dates: List[str] = field(default_factory=list)
+    unskipped_dates: List[str] = field(default_factory=list)
     skip_off_days_in_period: bool = True
     silence_idle_on_off_days: bool = True
     sound_enabled: bool = DEFAULT_SOUND_ENABLED
@@ -110,7 +115,7 @@ class UserConfig:
             'refreshIntervalSeconds': self.refresh_interval_seconds,
             'pillDisplayMode': self.pill_display_mode,
             'browserPreference': self.browser_preference,
-            'periodTargetHours': self.period_target_hours,
+            'periodTargetHours': max(MIN_PERIOD_TARGET_HOURS, min(MAX_PERIOD_TARGET_HOURS, float(self.period_target_hours or DEFAULT_PERIOD_TARGET_HOURS))),
             'intraLogin': self.intra_login,
             'attendoToken': self.attendo_token,
             'intraCookie': self.intra_cookie,
@@ -139,8 +144,14 @@ class UserConfig:
                 for k, v in sorted(self.manual_daily_targets.items())
                 if isinstance(k, int) and not isinstance(k, bool) and 0 <= k <= 6 and isinstance(v, int) and not isinstance(v, bool)
             },
+            'dateDailyTargets': {
+                str(k)[:10]: max(MIN_MANUAL_DAILY_TARGET_MINUTES, min(MAX_MANUAL_DAILY_TARGET_MINUTES, int(v)))
+                for k, v in sorted(self.date_daily_targets.items())
+                if isinstance(k, str) and len(k.strip()) >= 10 and isinstance(v, int) and not isinstance(v, bool)
+            },
             'offWeekdays': sorted({int(d) for d in self.off_weekdays if isinstance(d, int) and not isinstance(d, bool) and 0 <= d <= 6})[:_max_weekly_off_days_for_target(self.period_target_hours)],
             'skippedDates': sorted({str(d)[:10] for d in self.skipped_dates if isinstance(d, str) and len(d.strip()) >= 10}),
+            'unskippedDates': sorted({str(d)[:10] for d in self.unskipped_dates if isinstance(d, str) and len(d.strip()) >= 10}),
             'skipOffDaysInPeriod': self.skip_off_days_in_period,
             'silenceIdleOnOffDays': self.silence_idle_on_off_days,
             'soundEnabled': self.sound_enabled,
@@ -171,7 +182,7 @@ class UserConfig:
             target_h = float(data.get('periodTargetHours', DEFAULT_PERIOD_TARGET_HOURS))
         except (TypeError, ValueError):
             target_h = DEFAULT_PERIOD_TARGET_HOURS
-        target_h = max(1.0, min(200.0, target_h))
+        target_h = max(MIN_PERIOD_TARGET_HOURS, min(MAX_PERIOD_TARGET_HOURS, target_h))
 
         mode = str(data.get('pillDisplayMode', 'hms') or 'hms').strip().lower()
         if mode not in VALID_PILL_MODES:
@@ -258,6 +269,24 @@ class UserConfig:
                 except (TypeError, ValueError):
                     continue
 
+        raw_date_targets = data.get('dateDailyTargets', {})
+        date_daily_targets: Dict[str, int] = {}
+        if isinstance(raw_date_targets, dict):
+            for rk, rv in raw_date_targets.items():
+                if isinstance(rv, bool):
+                    continue
+                iso_k = _clean_iso_date(rk)
+                if not iso_k:
+                    continue
+                try:
+                    mins_v = int(rv)
+                    date_daily_targets[iso_k] = max(
+                        MIN_MANUAL_DAILY_TARGET_MINUTES,
+                        min(MAX_MANUAL_DAILY_TARGET_MINUTES, mins_v),
+                    )
+                except (TypeError, ValueError):
+                    continue
+
         raw_off_wd = data.get('offWeekdays', [])
         off_weekdays: List[int] = []
         if isinstance(raw_off_wd, list):
@@ -271,6 +300,12 @@ class UserConfig:
         if isinstance(raw_skipped, list):
             cleaned = {_clean_iso_date(item) for item in raw_skipped}
             skipped_dates = sorted(d for d in cleaned if d)
+
+        raw_unskipped = data.get('unskippedDates', [])
+        unskipped_dates: List[str] = []
+        if isinstance(raw_unskipped, list):
+            cleaned_un = {_clean_iso_date(item) for item in raw_unskipped}
+            unskipped_dates = sorted(d for d in cleaned_un if d)
 
         try:
             raw_vol = data.get('soundVolume', DEFAULT_SOUND_VOLUME)
@@ -312,8 +347,10 @@ class UserConfig:
             manual_daily_target_enabled=bool(data.get('manualDailyTargetEnabled', False)),
             manual_daily_target_minutes=manual_min,
             manual_daily_targets=manual_daily_targets,
+            date_daily_targets=date_daily_targets,
             off_weekdays=off_weekdays,
             skipped_dates=skipped_dates,
+            unskipped_dates=unskipped_dates,
             skip_off_days_in_period=bool(data.get('skipOffDaysInPeriod', True)),
             silence_idle_on_off_days=bool(data.get('silenceIdleOnOffDays', True)),
             sound_enabled=bool(data.get('soundEnabled', DEFAULT_SOUND_ENABLED)),
@@ -399,6 +436,54 @@ class AutoDailyPlan:
     auto_remaining_hours: float
     auto_per_day_hours: float
     exceeds_24h: bool
+
+
+@dataclass(frozen=True)
+class BonusDayEntry:
+    date: str
+    hours: float
+
+
+@dataclass(frozen=True)
+class PeriodDaySlot:
+    slot_index: int
+    date: str
+    weekday: int
+    status: str  # 'past_done' | 'today' | 'upcoming'
+    counted: bool
+    logged_hours: float
+    target_hours: float
+    is_off: bool
+    is_custom: bool
+    is_editable: bool
+    can_toggle_off: bool
+
+
+@dataclass(frozen=True)
+class PeriodGoalsPlan:
+    attendo_min_hours: float
+    target_hours: float
+    achieved_prior_hours: float
+    achieved_today_hours: float
+    achieved_total_hours: float
+    bonus_days: Tuple[BonusDayEntry, ...]
+    bonus_total_hours: float
+    counted_days_so_far: int
+    remaining_to_target_hours: float
+    remaining_from_prior_hours: float
+    slots: Tuple[PeriodDaySlot, ...]
+    working_dates: Tuple[datetime.date, ...]
+    working_days: int
+    today_is_off: bool
+    today_target_hours: float
+    today_surplus_hours: float
+    auto_per_day_hours: float
+    today_auto_per_day_hours: float
+    planned_total_hours: float
+    shortfall_hours: float
+    exceeds_24h: bool
+    is_valid: bool
+    invalid_reason: str
 
 
 @dataclass(frozen=True)
