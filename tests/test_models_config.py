@@ -161,3 +161,40 @@ class TestModelsConfig(unittest.TestCase):
         self.assertAlmostEqual(r, 0x38 / 255.0, places=3)
         self.assertAlmostEqual(g, 0xbd / 255.0, places=3)
         self.assertAlmostEqual(b, 0xf8 / 255.0, places=3)
+
+    def test_config_boundary_and_malformed_inputs(self):
+        empty = UserConfig.from_dict({})
+        self.assertEqual(empty.language, 'en')
+        self.assertEqual(empty.pill_display_mode, 'hms')
+        self.assertEqual(empty.browser_preference, 'auto')
+
+        malformed = UserConfig.from_dict({
+            'refreshIntervalSeconds': 'not_an_int',
+            'almostGoalMinutes': None,
+            'periodTargetHours': 'bad',
+            'idleFlashSeconds': True,
+            'idleOverlayOpacity': True,
+            'idleOverlaySizePct': 'wide',
+            'idleOverlayPosX': True,
+            'idleOverlayPosY': 'center',
+            'manualDailyTargetMinutes': False,
+            'manualDailyTargets': {'0': True, 'x': 100, '7': 100, '2': 3000},
+            'dateDailyTargets': {'bad-date': 120, '2026-12-05': False, '2026-12-06': 10},
+            'offWeekdays': [True, -1, 9, 0, 1, 2, 3, 4, 5, 6],
+            'skippedDates': [123, 'invalid-date', '2026-12-02T12:00:00'],
+            'soundVolume': True,
+            'periodStartWeekday': True,
+            'cachedPeriodStart': '2026-99-99',
+        })
+        self.assertEqual(malformed.refresh_interval_seconds, 120)
+        self.assertEqual(malformed.almost_goal_minutes, 15)
+        self.assertGreaterEqual(malformed.period_target_hours, 30.0)
+        self.assertEqual(malformed.idle_flash_seconds, 270)
+        self.assertEqual(malformed.idle_overlay_size_pct, 100)
+        self.assertEqual(malformed.manual_daily_targets, {2: 1440})
+        self.assertEqual(malformed.date_daily_targets, {'2026-12-06': 15})
+        self.assertEqual(malformed.skipped_dates, ['2026-12-02'])
+        self.assertIsNone(malformed.period_start_weekday)
+        self.assertEqual(malformed.cached_period_start, '')
+        # For default 40h target, at most 5 weekly off days are allowed (7 - ceil(40/24) = 5)
+        self.assertEqual(len(malformed.off_weekdays), 5)
