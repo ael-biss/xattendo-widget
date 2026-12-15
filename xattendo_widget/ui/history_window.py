@@ -1,49 +1,24 @@
 """Dedicated window for Local Sessions, Linked Attendo Periods, and Lock History."""
 
-import datetime
-from typing import Callable, List, Optional
+from typing import Callable, Optional
 
 import gi
 gi.require_version('Gtk', '3.0')
 gi.require_version('Gdk', '3.0')
 from gi.repository import Gdk, Gtk
 
-from xattendo_widget.core.calculator import (
-    campus_today,
-    compute_effective_today_metrics,
-    format_compact_hours,
-    format_hm,
-    format_hms,
-    merge_period_progress,
-)
 from xattendo_widget.i18n import is_rtl, tr
 from xattendo_widget.models import LinkedAccountsState, LocalTrackerSnapshot
 from xattendo_widget.services.config_service import ConfigService
+from xattendo_widget.ui.history_renderers import (
+    LOCK_COLUMNS,
+    PERIOD_COLUMNS,
+    SESSION_COLUMNS,
+    render_locks,
+    render_periods,
+    render_sessions,
+)
 from xattendo_widget.ui.styles import apply_rtl_layout, load_state_icon
-
-SESSION_COLUMNS = [
-    ('col_date', 96, True),
-    ('col_host', 110, True),
-    ('col_start', 82, True),
-    ('col_end', 82, True),
-    ('col_net', 88, True),
-    ('col_locked', 88, True),
-    ('col_gross', 88, True),
-]
-
-PERIOD_COLUMNS = [
-    ('col_date', 120, True),
-    ('col_period', 160, False),
-    ('col_hours', 120, True),
-    ('col_status', 120, False),
-]
-
-LOCK_COLUMNS = [
-    ('col_locked_at', 110, True),
-    ('col_unlocked_at', 110, True),
-    ('col_duration', 110, True),
-    ('col_status', 120, False),
-]
 
 
 class HistoryWindow(Gtk.Window):
@@ -234,185 +209,11 @@ class HistoryWindow(Gtk.Window):
             self.rows_box.remove(child)
 
         if self._active_tab == 'sessions':
-            self._render_sessions(lang)
+            render_sessions(self, lang)
         elif self._active_tab == 'periods':
-            self._render_periods(lang)
+            render_periods(self, lang)
         else:
-            self._render_locks(lang)
+            render_locks(self, lang)
 
         self.rows_box.show_all()
 
-    def _render_sessions(self, lang: str) -> None:
-        local = self._local
-        sessions = local.recent_sessions if local else []
-        self.summary_title.set_text(tr(lang, 'tab_sessions').upper())
-        if local:
-            today_net, _today_gross, today_locked = compute_effective_today_metrics(local, self._linked)
-            self.summary_detail.set_text(
-                tr(
-                    lang,
-                    'sessions_summary_fmt',
-                    net=format_hms(today_net),
-                    locked=format_hms(today_locked),
-                    count=len(sessions),
-                )
-            )
-        else:
-            self.summary_detail.set_text(tr(lang, 'no_sessions_data'))
-        self.summary_progress.hide()
-
-        if not sessions:
-            lbl = Gtk.Label(label=tr(lang, 'no_sessions_data'))
-            lbl.get_style_context().add_class('xattendo-hint')
-            self.rows_box.pack_start(lbl, False, False, 20)
-            return
-
-        for idx, s in enumerate(sessions):
-            row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-            rctx = row.get_style_context()
-            rctx.add_class('xattendo-sched-row')
-            if s.live:
-                rctx.add_class('xattendo-sched-row-today')
-            elif idx % 2 == 1:
-                rctx.add_class('xattendo-sched-row-alt')
-
-            date_s = datetime.datetime.fromtimestamp(s.start_ts).strftime('%Y-%m-%d')
-            start_s = datetime.datetime.fromtimestamp(s.start_ts).strftime('%H:%M:%S')
-            end_s = tr(lang, 'status_live') if s.live else datetime.datetime.fromtimestamp(s.end_ts).strftime('%H:%M:%S')
-            host_s = s.host.split('.')[0]
-            values = [
-                date_s,
-                host_s,
-                start_s,
-                end_s,
-                format_hms(s.net_sec),
-                format_hms(s.locked_sec),
-                format_hms(s.gross_sec),
-            ]
-            ltr_cells: List[Gtk.Widget] = []
-            for col_idx, val in enumerate(values):
-                _, width, is_mono = SESSION_COLUMNS[col_idx]
-                cell = Gtk.Label(label=val, xalign=0.5)
-                if is_mono:
-                    ltr_cells.append(cell)
-                cell.set_size_request(width, -1)
-                cell.get_style_context().add_class(
-                    'xattendo-sched-cell-mono' if is_mono else 'xattendo-sched-cell'
-                )
-                row.pack_start(cell, True, True, 0)
-            apply_rtl_layout(row, is_rtl(lang), ltr_widgets=ltr_cells)
-            self.rows_box.pack_start(row, False, False, 0)
-
-    def _render_periods(self, lang: str) -> None:
-        linked = self._linked
-        local = self._local
-        periods = []
-        if linked:
-            if linked.current_period:
-                periods.append(linked.current_period)
-            if linked.previous_period:
-                periods.append(linked.previous_period)
-
-        local_p_sec = local.period.net_seconds if local else 0.0
-        local_t_sec = compute_effective_today_metrics(local, linked)[0] if local else 0.0
-        p_net, target_h, p_start, p_end, pct, _ = merge_period_progress(
-            local_p_sec,
-            local_t_sec,
-            linked,
-            fallback_target_hours=self.config_service.config.period_target_hours,
-            default_start=local.period_start if local else '',
-            default_end=local.period_end if local else '',
-        )
-        cp = linked.current_period if linked else None
-        self.summary_title.set_text(f"{tr(lang, 'current_period_card')} ({p_start} → {p_end})")
-        self.summary_detail.set_text(
-            tr(
-                lang,
-                'period_summary_fmt',
-                total=format_compact_hours(p_net),
-                target=format_compact_hours(target_h * 3600.0),
-                counted=cp.counted_days if cp else 0,
-            )
-        )
-        self.summary_progress.set_fraction(max(0.0, min(1.0, pct / 100.0)))
-        self.summary_progress.show()
-
-        if not periods:
-            lbl = Gtk.Label(label=tr(lang, 'no_periods_data'))
-            lbl.get_style_context().add_class('xattendo-hint')
-            self.rows_box.pack_start(lbl, False, False, 20)
-            return
-
-        today_iso = campus_today().isoformat()
-        row_idx = 0
-        for period in periods:
-            for d in sorted(period.days, key=lambda x: x.date, reverse=True):
-                is_today = d.date == today_iso
-                row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-                rctx = row.get_style_context()
-                rctx.add_class('xattendo-sched-row')
-                if is_today:
-                    rctx.add_class('xattendo-sched-row-today')
-                elif row_idx % 2 == 1:
-                    rctx.add_class('xattendo-sched-row-alt')
-                row_idx += 1
-
-                date_txt = f'★ {d.date}' if is_today else d.date
-                hours_txt = format_compact_hours(d.hours * 3600.0)
-                status_txt = tr(lang, 'status_counted' if d.counted else 'status_not_counted')
-                values = [date_txt, period.label, hours_txt, status_txt]
-                ltr_cells: List[Gtk.Widget] = []
-                for col_idx, val in enumerate(values):
-                    _, width, is_mono = PERIOD_COLUMNS[col_idx]
-                    cell = Gtk.Label(label=val, xalign=0.5)
-                    if is_mono:
-                        ltr_cells.append(cell)
-                    cell.set_size_request(width, -1)
-                    cell.get_style_context().add_class(
-                        'xattendo-sched-cell-mono' if is_mono else 'xattendo-sched-cell'
-                    )
-                    row.pack_start(cell, True, True, 0)
-                apply_rtl_layout(row, is_rtl(lang), ltr_widgets=ltr_cells)
-                self.rows_box.pack_start(row, False, False, 0)
-
-    def _render_locks(self, lang: str) -> None:
-        local = self._local
-        locks = local.today_locks if local else []
-        total_locked = local.today.locked_seconds if local else 0.0
-        self.summary_title.set_text(f"{tr(lang, 'tab_locks').upper()} · {campus_today().isoformat()}")
-        self.summary_detail.set_text(
-            tr(lang, 'lock_summary_fmt', total=format_hm(total_locked), count=len(locks))
-        )
-        self.summary_progress.hide()
-
-        if not locks:
-            lbl = Gtk.Label(label=tr(lang, 'no_locks_day'))
-            lbl.get_style_context().add_class('xattendo-hint')
-            self.rows_box.pack_start(lbl, False, False, 20)
-            return
-
-        for idx, lp in enumerate(reversed(locks)):
-            row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-            rctx = row.get_style_context()
-            rctx.add_class('xattendo-sched-row')
-            if idx % 2 == 1:
-                rctx.add_class('xattendo-sched-row-alt')
-
-            start_str = lp.start[11:19] if len(lp.start) >= 19 else lp.start
-            end_str = '—' if lp.ongoing else (lp.end[11:19] if len(lp.end) >= 19 else lp.end)
-            dur_str = format_hms(lp.seconds)
-            status_str = tr(lang, 'status_ongoing' if lp.ongoing else 'status_completed')
-            values = [start_str, end_str, dur_str, status_str]
-            ltr_cells: List[Gtk.Widget] = []
-            for col_idx, val in enumerate(values):
-                _, width, is_mono = LOCK_COLUMNS[col_idx]
-                cell = Gtk.Label(label=val, xalign=0.5)
-                if is_mono:
-                    ltr_cells.append(cell)
-                cell.set_size_request(width, -1)
-                cell.get_style_context().add_class(
-                    'xattendo-sched-cell-mono' if is_mono else 'xattendo-sched-cell'
-                )
-                row.pack_start(cell, True, True, 0)
-            apply_rtl_layout(row, is_rtl(lang), ltr_widgets=ltr_cells)
-            self.rows_box.pack_start(row, False, False, 0)
