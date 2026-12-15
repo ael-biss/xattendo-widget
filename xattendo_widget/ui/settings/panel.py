@@ -97,6 +97,33 @@ from xattendo_widget.ui.settings.general_display import (
     select_period_start_day,
     select_pill_mode,
 )
+from xattendo_widget.ui.settings.alerts_overlay import (
+    make_color_dot,
+    on_custom_color_clicked,
+    on_opacity_changed,
+    on_overlay_pos_dragged,
+    on_overlay_size_changed,
+    on_preview_overlay_clicked,
+    refresh_overlay_more_summary,
+    refresh_overlay_pos_buttons,
+    refresh_overlay_preview,
+    select_overlay_color,
+    select_overlay_position,
+)
+from xattendo_widget.ui.settings.alerts_tab import (
+    build_alerts_tab,
+    on_idle_flash_toggled,
+    on_idle_time_changed,
+    on_sound_preset_changed,
+    on_sound_toggled,
+    on_sound_volume_changed,
+    on_test_sound_clicked,
+    refresh_idle_flash_ui,
+    refresh_sound_status_ui,
+    refresh_trigger_summary,
+    repopulate_sound_combo,
+    sync_notif_sensitivity,
+)
 from xattendo_widget.ui.settings.controls import (
     DurationStepper,
     _format_hm_colon,
@@ -714,356 +741,7 @@ class SettingsPanel(Gtk.Box):
     # Tab 3: Alerts (Pre-Lock Flash, Screen Overlay, Sound)
     # ------------------------------------------------------------------
     def _build_alerts_tab(self) -> Gtk.Widget:
-        page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
-        page.set_border_width(14)
-
-        # PRE-LOCK IDLE FLASH card
-        flash_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        flash_card.get_style_context().add_class('xattendo-section')
-
-        self.prelock_sec_lbl = Gtk.Label(xalign=0)
-        self.prelock_sec_lbl.get_style_context().add_class('xattendo-section-title')
-        flash_card.pack_start(self.prelock_sec_lbl, False, False, 0)
-
-        flash_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-        self.idle_flash_lbl = Gtk.Label(xalign=0)
-        self.idle_flash_lbl.get_style_context().add_class('xattendo-field-label')
-        self.idle_flash_switch = Gtk.Switch()
-        self.idle_flash_switch.connect('notify::active', self._on_idle_flash_toggled)
-        flash_row.pack_start(self.idle_flash_lbl, True, True, 0)
-        flash_row.pack_end(self.idle_flash_switch, False, False, 0)
-        flash_card.pack_start(flash_row, False, False, 0)
-
-        self.idle_flash_off_hint_lbl = Gtk.Label(xalign=0)
-        self.idle_flash_off_hint_lbl.set_line_wrap(True)
-        self.idle_flash_off_hint_lbl.set_max_width_chars(46)
-        self.idle_flash_off_hint_lbl.set_no_show_all(True)
-        self.idle_flash_off_hint_lbl.get_style_context().add_class('xattendo-hint')
-        flash_card.pack_start(self.idle_flash_off_hint_lbl, False, False, 0)
-
-        # Master toggle revealer for Pre-Lock Idle Flash
-        idle_time_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        self.idle_after_lbl = Gtk.Label(xalign=0)
-        self.idle_after_lbl.get_style_context().add_class('xattendo-field-label')
-        idle_time_row.pack_start(self.idle_after_lbl, True, True, 0)
-
-        self.idle_time_inputs_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
-        max_idle_min = MAX_IDLE_FLASH_SECONDS // 60
-        min_adj = Gtk.Adjustment(value=DEFAULT_IDLE_FLASH_SECONDS // 60, lower=0, upper=max_idle_min, step_increment=1, page_increment=1)
-        self.idle_min_spin = Gtk.SpinButton(adjustment=min_adj, numeric=True)
-        self.idle_min_spin.set_width_chars(2)
-        self.idle_min_spin.connect('value-changed', self._on_idle_time_changed)
-        self.idle_min_unit_lbl = Gtk.Label(xalign=0)
-        self.idle_min_unit_lbl.get_style_context().add_class('xattendo-hint')
-
-        sec_adj = Gtk.Adjustment(value=DEFAULT_IDLE_FLASH_SECONDS % 60, lower=0, upper=59, step_increment=5, page_increment=15)
-        self.idle_sec_spin = Gtk.SpinButton(adjustment=sec_adj, numeric=True)
-        self.idle_sec_spin.set_width_chars(2)
-        self.idle_sec_spin.connect('value-changed', self._on_idle_time_changed)
-        self.idle_sec_unit_lbl = Gtk.Label(xalign=0)
-        self.idle_sec_unit_lbl.get_style_context().add_class('xattendo-hint')
-
-        self.idle_time_inputs_box.pack_start(self.idle_min_spin, False, False, 0)
-        self.idle_time_inputs_box.pack_start(self.idle_min_unit_lbl, False, False, 2)
-        self.idle_time_inputs_box.pack_start(self.idle_sec_spin, False, False, 2)
-        self.idle_time_inputs_box.pack_start(self.idle_sec_unit_lbl, False, False, 0)
-        idle_time_row.pack_end(self.idle_time_inputs_box, False, False, 0)
-
-        (
-            idle_trig_wrap,
-            self.idle_trigger_btn,
-            self.idle_trigger_title_lbl,
-            self.idle_trigger_summary_lbl,
-            self.idle_trigger_chev_lbl,
-            self.idle_trigger_revealer,
-        ) = self._build_disclosure_row(idle_time_row)
-
-        self.idle_flash_revealer = Gtk.Revealer()
-        self.idle_flash_revealer.set_transition_type(Gtk.RevealerTransitionType.SLIDE_DOWN)
-        self.idle_flash_revealer.set_transition_duration(160)
-        self.idle_flash_revealer.set_reveal_child(False)
-        self.idle_flash_revealer.add(idle_trig_wrap)
-        flash_card.pack_start(self.idle_flash_revealer, False, False, 0)
-        page.pack_start(flash_card, False, False, 0)
-
-        # SCREEN OVERLAY card
-        self.overlay_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        self.overlay_card.get_style_context().add_class('xattendo-section')
-
-        self.overlay_sec_lbl = Gtk.Label(xalign=0)
-        self.overlay_sec_lbl.get_style_context().add_class('xattendo-section-title')
-        self.overlay_card.pack_start(self.overlay_sec_lbl, False, False, 0)
-
-        ov_toggle_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-        self.idle_overlay_lbl = Gtk.Label(xalign=0)
-        self.idle_overlay_lbl.get_style_context().add_class('xattendo-field-label')
-        self.idle_overlay_switch = Gtk.Switch()
-        self.idle_overlay_switch.connect(
-            'notify::active',
-            lambda sw, *_: self.overlay_controls_revealer.set_reveal_child(sw.get_active()),
-        )
-        ov_toggle_row.pack_start(self.idle_overlay_lbl, True, True, 0)
-        ov_toggle_row.pack_end(self.idle_overlay_switch, False, False, 0)
-        self.overlay_card.pack_start(ov_toggle_row, False, False, 0)
-
-        self.idle_overlay_style_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-
-        # Size presets row
-        size_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        self.idle_size_lbl = Gtk.Label(xalign=0)
-        self.idle_size_lbl.get_style_context().add_class('xattendo-hint')
-        size_row.pack_start(self.idle_size_lbl, True, True, 0)
-
-        self.overlay_size_seg = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=2)
-        self.overlay_size_seg.set_homogeneous(True)
-        self.overlay_size_seg.get_style_context().add_class('xattendo-segmented')
-        for key, pct in OVERLAY_SIZE_PRESETS:
-            btn = Gtk.Button()
-            btn.get_style_context().add_class('xattendo-seg-btn')
-            btn.connect('clicked', lambda _b, p=pct: self.idle_overlay_size_scale.set_value(p))
-            self.overlay_size_seg.pack_start(btn, True, True, 0)
-            self._overlay_size_preset_buttons[key] = btn
-        size_row.pack_end(self.overlay_size_seg, False, False, 0)
-        self.idle_overlay_style_box.pack_start(size_row, False, False, 0)
-
-        # Color row (6 circular dots + custom)
-        color_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        self.idle_color_lbl = Gtk.Label(xalign=0)
-        self.idle_color_lbl.get_style_context().add_class('xattendo-hint')
-        color_row.pack_start(self.idle_color_lbl, True, True, 0)
-
-        self.idle_color_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
-        for hex_col in IDLE_OVERLAY_PRESET_COLORS:
-            btn = Gtk.Button()
-            btn.get_style_context().add_class('xattendo-color-circle')
-            btn.set_tooltip_text(hex_col)
-            btn.add(self._make_color_dot(hex_col))
-            btn.connect('clicked', lambda _b, c=hex_col: self._select_overlay_color(c))
-            self.idle_color_row.pack_start(btn, False, False, 0)
-            self._overlay_color_buttons[hex_col] = btn
-
-        self.idle_custom_color_btn = Gtk.Button()
-        self.idle_custom_color_btn.get_style_context().add_class('xattendo-color-swatch')
-        custom_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
-        self._custom_color_dot = self._make_color_dot(DEFAULT_IDLE_OVERLAY_COLOR)
-        self.idle_custom_color_lbl = Gtk.Label()
-        custom_box.pack_start(self._custom_color_dot, False, False, 0)
-        custom_box.pack_start(self.idle_custom_color_lbl, False, False, 0)
-        self.idle_custom_color_btn.add(custom_box)
-        self.idle_custom_color_btn.connect('clicked', self._on_custom_color_clicked)
-        self.idle_color_row.pack_start(self.idle_custom_color_btn, False, False, 0)
-        color_row.pack_end(self.idle_color_row, False, False, 0)
-        self.idle_overlay_style_box.pack_start(color_row, False, False, 0)
-
-        # Disclosure: More options (opacity, custom size, position/preview when <100%, Preview overlay)
-        more_body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-
-        opacity_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        self.idle_opacity_lbl = Gtk.Label(xalign=0)
-        self.idle_opacity_lbl.get_style_context().add_class('xattendo-hint')
-        opacity_row.pack_start(self.idle_opacity_lbl, False, False, 0)
-
-        opacity_adj = Gtk.Adjustment(
-            value=round(DEFAULT_IDLE_OVERLAY_OPACITY * 100),
-            lower=round(MIN_IDLE_OVERLAY_OPACITY * 100),
-            upper=round(MAX_IDLE_OVERLAY_OPACITY * 100),
-            step_increment=5,
-            page_increment=10,
-        )
-        self.idle_opacity_scale = Gtk.Scale(orientation=Gtk.Orientation.HORIZONTAL, adjustment=opacity_adj)
-        self.idle_opacity_scale.set_digits(0)
-        self.idle_opacity_scale.set_draw_value(False)
-        self.idle_opacity_scale.set_hexpand(True)
-        self.idle_opacity_scale.connect('value-changed', self._on_opacity_changed)
-        opacity_row.pack_start(self.idle_opacity_scale, True, True, 0)
-
-        self.idle_opacity_val_lbl = Gtk.Label(label='25%', xalign=1)
-        self.idle_opacity_val_lbl.set_width_chars(4)
-        self.idle_opacity_val_lbl.get_style_context().add_class('xattendo-mono-sm')
-        opacity_row.pack_end(self.idle_opacity_val_lbl, False, False, 0)
-        more_body.pack_start(opacity_row, False, False, 0)
-
-        cust_size_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        self.overlay_custom_lbl = Gtk.Label(xalign=0)
-        self.overlay_custom_lbl.get_style_context().add_class('xattendo-hint')
-        cust_size_row.pack_start(self.overlay_custom_lbl, False, False, 0)
-
-        size_adj = Gtk.Adjustment(
-            value=DEFAULT_IDLE_OVERLAY_SIZE_PCT,
-            lower=MIN_IDLE_OVERLAY_SIZE_PCT,
-            upper=MAX_IDLE_OVERLAY_SIZE_PCT,
-            step_increment=5,
-            page_increment=10,
-        )
-        self.idle_overlay_size_scale = Gtk.Scale(orientation=Gtk.Orientation.HORIZONTAL, adjustment=size_adj)
-        self.idle_overlay_size_scale.set_digits(0)
-        self.idle_overlay_size_scale.set_draw_value(False)
-        self.idle_overlay_size_scale.set_hexpand(True)
-        self.idle_overlay_size_scale.connect('value-changed', self._on_overlay_size_changed)
-        cust_size_row.pack_start(self.idle_overlay_size_scale, True, True, 0)
-
-        self.idle_overlay_size_val_lbl = Gtk.Label(label='100%', xalign=1)
-        self.idle_overlay_size_val_lbl.set_width_chars(4)
-        self.idle_overlay_size_val_lbl.get_style_context().add_class('xattendo-mono-sm')
-        cust_size_row.pack_end(self.idle_overlay_size_val_lbl, False, False, 0)
-        more_body.pack_start(cust_size_row, False, False, 0)
-
-        # Conditional position & monitor preview (only revealed when custom size < 100%)
-        pos_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        preview_split = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
-        preview_col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
-        preview_col.set_valign(Gtk.Align.CENTER)
-        self.overlay_size_preview = OverlaySizePreview(
-            width=116,
-            height=66,
-            on_position_changed=self._on_overlay_pos_dragged,
-        )
-        self.overlay_drag_hint_lbl = Gtk.Label()
-        self.overlay_drag_hint_lbl.get_style_context().add_class('xattendo-hint')
-        preview_col.pack_start(self.overlay_size_preview, False, False, 0)
-        preview_col.pack_start(self.overlay_drag_hint_lbl, False, False, 0)
-        preview_split.pack_start(preview_col, False, False, 0)
-
-        self.overlay_pos_row = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-        self.overlay_pos_row.set_valign(Gtk.Align.CENTER)
-        self.overlay_pos_lbl = Gtk.Label(xalign=0)
-        self.overlay_pos_lbl.get_style_context().add_class('xattendo-hint')
-        self.overlay_pos_row.pack_start(self.overlay_pos_lbl, False, False, 0)
-
-        self.overlay_pos_seg = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=2)
-        self.overlay_pos_seg.get_style_context().add_class('xattendo-segmented')
-        pos_labels = {
-            'top_left': '↖',
-            'top_right': '↗',
-            'center': 'Center',
-            'bottom_left': '↙',
-            'bottom_right': '↘',
-        }
-        for key, px, py in OVERLAY_POSITION_PRESETS:
-            btn = Gtk.Button(label=pos_labels[key])
-            btn.get_style_context().add_class('xattendo-seg-btn')
-            btn.connect('clicked', lambda _b, x=px, y=py: self._select_overlay_position(x, y))
-            self.overlay_pos_seg.pack_start(btn, False, False, 0)
-            self._overlay_pos_buttons[key] = btn
-        self.overlay_pos_row.pack_start(self.overlay_pos_seg, False, False, 0)
-        preview_split.pack_start(self.overlay_pos_row, True, True, 0)
-        pos_box.pack_start(preview_split, False, False, 0)
-
-        self.overlay_position_revealer = Gtk.Revealer()
-        self.overlay_position_revealer.set_transition_type(Gtk.RevealerTransitionType.SLIDE_DOWN)
-        self.overlay_position_revealer.set_transition_duration(160)
-        self.overlay_position_revealer.set_reveal_child(False)
-        self.overlay_position_revealer.add(pos_box)
-        more_body.pack_start(self.overlay_position_revealer, False, False, 0)
-
-        self.idle_preview_btn = Gtk.Button()
-        self.idle_preview_btn.get_style_context().add_class('xattendo-btn')
-        self.idle_preview_btn.connect('clicked', self._on_preview_overlay_clicked)
-        more_body.pack_start(self.idle_preview_btn, False, False, 0)
-
-        (
-            overlay_more_wrap,
-            self.overlay_more_btn,
-            self.overlay_more_title_lbl,
-            self.overlay_more_summary_lbl,
-            self.overlay_more_chev_lbl,
-            self.overlay_more_revealer,
-        ) = self._build_disclosure_row(more_body)
-        self.idle_overlay_style_box.pack_start(overlay_more_wrap, False, False, 0)
-
-        self.overlay_controls_revealer = Gtk.Revealer()
-        self.overlay_controls_revealer.set_transition_type(Gtk.RevealerTransitionType.SLIDE_DOWN)
-        self.overlay_controls_revealer.set_transition_duration(160)
-        self.overlay_controls_revealer.set_reveal_child(False)
-        self.overlay_controls_revealer.add(self.idle_overlay_style_box)
-
-        self.overlay_card.pack_start(self.overlay_controls_revealer, False, False, 0)
-
-        # Dependent cards container (revealed only when Flash before auto-lock is ON)
-        dependents_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
-        dependents_box.pack_start(self.overlay_card, False, False, 0)
-
-        # SOUND card (pre-lock alert sound, disabled by default)
-        self.sound_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        self.sound_card.get_style_context().add_class('xattendo-section')
-
-        s_hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        self.sound_sec_lbl = Gtk.Label(xalign=0)
-        self.sound_sec_lbl.get_style_context().add_class('xattendo-section-title')
-        self.sound_status_lbl = Gtk.Label(xalign=1)
-        self.sound_status_lbl.get_style_context().add_class('xattendo-hint')
-        s_hdr.pack_start(self.sound_sec_lbl, True, True, 0)
-        s_hdr.pack_end(self.sound_status_lbl, False, False, 0)
-        self.sound_card.pack_start(s_hdr, False, False, 0)
-
-        sound_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-        self.sound_lbl = Gtk.Label(xalign=0)
-        self.sound_lbl.get_style_context().add_class('xattendo-field-label')
-        self.sound_switch = Gtk.Switch()
-        self.sound_switch.connect('notify::active', self._on_sound_toggled)
-        sound_row.pack_start(self.sound_lbl, True, True, 0)
-        sound_row.pack_end(self.sound_switch, False, False, 0)
-        self.sound_card.pack_start(sound_row, False, False, 0)
-
-        self.sound_hint_lbl = Gtk.Label(xalign=0)
-        self.sound_hint_lbl.set_no_show_all(True)
-        self.sound_hint_lbl.get_style_context().add_class('xattendo-hint')
-        self.sound_card.pack_start(self.sound_hint_lbl, False, False, 0)
-
-        self.sound_controls_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        preset_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        self.sound_preset_lbl = Gtk.Label(xalign=0)
-        self.sound_preset_lbl.get_style_context().add_class('xattendo-hint')
-        preset_row.pack_start(self.sound_preset_lbl, True, True, 0)
-
-        self.sound_preset_combo = Gtk.ComboBoxText()
-        self.sound_preset_combo.connect('changed', self._on_sound_preset_changed)
-        self.sound_test_btn = Gtk.Button()
-        self.sound_test_btn.get_style_context().add_class('xattendo-btn')
-        self.sound_test_btn.connect('clicked', self._on_test_sound_clicked)
-        preset_row.pack_end(self.sound_test_btn, False, False, 0)
-        preset_row.pack_end(self.sound_preset_combo, False, False, 4)
-        self.sound_controls_box.pack_start(preset_row, False, False, 0)
-
-        vol_hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        self.sound_vol_lbl = Gtk.Label(xalign=0)
-        self.sound_vol_lbl.get_style_context().add_class('xattendo-hint')
-        self.sound_volume_val_lbl = Gtk.Label(label='50%', xalign=1)
-        self.sound_volume_val_lbl.get_style_context().add_class('xattendo-mono-sm')
-        vol_hdr.pack_start(self.sound_vol_lbl, True, True, 0)
-        vol_hdr.pack_end(self.sound_volume_val_lbl, False, False, 0)
-        self.sound_controls_box.pack_start(vol_hdr, False, False, 0)
-
-        vol_adj = Gtk.Adjustment(
-            value=DEFAULT_SOUND_VOLUME,
-            lower=MIN_SOUND_VOLUME,
-            upper=MAX_SOUND_VOLUME,
-            step_increment=5,
-            page_increment=10,
-        )
-        self.sound_volume_scale = Gtk.Scale(orientation=Gtk.Orientation.HORIZONTAL, adjustment=vol_adj)
-        self.sound_volume_scale.set_digits(0)
-        self.sound_volume_scale.set_draw_value(False)
-        self.sound_volume_scale.set_hexpand(True)
-        self.sound_volume_scale.connect('value-changed', self._on_sound_volume_changed)
-        self.sound_controls_box.pack_start(self.sound_volume_scale, False, False, 0)
-
-        self.sound_controls_revealer = Gtk.Revealer()
-        self.sound_controls_revealer.set_transition_type(Gtk.RevealerTransitionType.SLIDE_DOWN)
-        self.sound_controls_revealer.set_transition_duration(160)
-        self.sound_controls_revealer.set_reveal_child(False)
-        self.sound_controls_revealer.add(self.sound_controls_box)
-
-        self.sound_card.pack_start(self.sound_controls_revealer, False, False, 0)
-        dependents_box.pack_start(self.sound_card, False, False, 0)
-
-        self.alerts_dependents_revealer = Gtk.Revealer()
-        self.alerts_dependents_revealer.set_transition_type(Gtk.RevealerTransitionType.SLIDE_DOWN)
-        self.alerts_dependents_revealer.set_transition_duration(160)
-        self.alerts_dependents_revealer.set_reveal_child(False)
-        self.alerts_dependents_revealer.add(dependents_box)
-        page.pack_start(self.alerts_dependents_revealer, False, False, 0)
-        return page
+        return build_alerts_tab(self)
 
     # ------------------------------------------------------------------
     # Tab 4: About (Version, Creator, App Maintenance)
@@ -1075,28 +753,16 @@ class SettingsPanel(Gtk.Box):
     # Handlers & Draft Sync
     # ------------------------------------------------------------------
     def _sync_notif_sensitivity(self) -> None:
-        active = self.notif_switch.get_active()
-        self.notif_details_box.set_sensitive(active)
+        sync_notif_sensitivity(self)
 
     def _refresh_acc_sync_summary(self) -> None:
         refresh_acc_sync_summary(self)
 
     def _refresh_trigger_summary(self) -> None:
-        lang = self._lang()
-        mins = int(self.idle_min_spin.get_value())
-        secs = int(self.idle_sec_spin.get_value())
-        if mins > 0 and secs > 0:
-            txt = tr(lang, 'trigger_time_summary', m=mins, s=secs)
-        elif mins > 0:
-            txt = tr(lang, 'trigger_time_summary_m_only', m=mins)
-        else:
-            txt = tr(lang, 'trigger_time_summary_s_only', s=secs)
-        self.idle_trigger_summary_lbl.set_text(txt)
+        refresh_trigger_summary(self)
 
     def _refresh_overlay_more_summary(self) -> None:
-        lang = self._lang()
-        pct = int(round(self.idle_opacity_scale.get_value()))
-        self.overlay_more_summary_lbl.set_text(tr(lang, 'overlay_more_summary', opacity=pct))
+        refresh_overlay_more_summary(self)
 
     def _on_language_selected(self, lang_code: str) -> None:
         on_language_selected(self, lang_code)
@@ -1705,211 +1371,60 @@ class SettingsPanel(Gtk.Box):
             self.save_btn.set_label(tr(lang, 'save_fix_plan_first'))
             self.save_btn.set_tooltip_text(err_msg)
 
-    def _on_idle_time_changed(self, _spin: Gtk.SpinButton) -> None:
-        if self._syncing_idle_time:
-            return
-        self._syncing_idle_time = True
-        try:
-            max_min = MAX_IDLE_FLASH_SECONDS // 60
-            mins = int(self.idle_min_spin.get_value())
-            sec_adj = self.idle_sec_spin.get_adjustment()
-            if mins >= max_min:
-                self.idle_min_spin.set_value(max_min)
-                sec_adj.set_upper(0)
-                self.idle_sec_spin.set_value(0)
-            else:
-                sec_adj.set_upper(59)
-                if mins == 0 and int(self.idle_sec_spin.get_value()) < MIN_IDLE_FLASH_SECONDS:
-                    self.idle_sec_spin.set_value(MIN_IDLE_FLASH_SECONDS)
-        finally:
-            self._syncing_idle_time = False
-            self._refresh_trigger_summary()
+    def _on_idle_time_changed(self) -> None:
+        on_idle_time_changed(self)
 
-    def _refresh_idle_flash_ui(self, active: bool) -> None:
-        self.idle_flash_revealer.set_reveal_child(active)
-        self.alerts_dependents_revealer.set_reveal_child(active)
-        self.overlay_card.set_sensitive(active)
-        self.sound_card.set_sensitive(active)
-        if active:
-            self.idle_flash_off_hint_lbl.hide()
-        else:
-            self.idle_flash_off_hint_lbl.show()
+    def _refresh_idle_flash_ui(self, enabled: Optional[bool] = None) -> None:
+        refresh_idle_flash_ui(self, enabled)
 
-    def _on_idle_flash_toggled(self, sw: Gtk.Switch, _pspec) -> None:
-        self._refresh_idle_flash_ui(sw.get_active())
+    def _on_idle_flash_toggled(self, _sw, _param) -> None:
+        on_idle_flash_toggled(self, _sw, _param)
 
-    def _on_sound_toggled(self, sw: Gtk.Switch, _pspec) -> None:
-        active = sw.get_active()
-        self.sound_controls_revealer.set_reveal_child(active)
-        self._refresh_sound_status_ui(active)
+    def _on_sound_toggled(self, _sw, _param) -> None:
+        on_sound_toggled(self, _sw, _param)
 
-    def _refresh_sound_status_ui(self, active: bool) -> None:
-        lang = self._lang()
-        ctx = self.sound_status_lbl.get_style_context()
-        if active:
-            ctx.remove_class('xattendo-hint')
-            ctx.add_class('xattendo-badge-on')
-            self.sound_status_lbl.set_text(tr(lang, 'sound_on_badge'))
-            self.sound_hint_lbl.hide()
-        else:
-            ctx.remove_class('xattendo-badge-on')
-            ctx.add_class('xattendo-hint')
-            self.sound_status_lbl.set_text(tr(lang, 'off_by_default_badge'))
-            self.sound_hint_lbl.show()
+    def _refresh_sound_status_ui(self, enabled: Optional[bool] = None) -> None:
+        refresh_sound_status_ui(self, enabled)
 
     @staticmethod
-    def _make_color_dot(hex_color: str) -> Gtk.DrawingArea:
-        dot = Gtk.DrawingArea()
-        dot.set_size_request(14, 14)
-        dot.set_valign(Gtk.Align.CENTER)
-        dot._dot_rgb = parse_hex_color(hex_color)  # type: ignore[attr-defined]
-
-        def _draw(widget, ctx: cairo.Context) -> bool:
-            w = float(widget.get_allocated_width())
-            h = float(widget.get_allocated_height())
-            r, g, b = widget._dot_rgb  # type: ignore[attr-defined]
-            ctx.set_antialias(cairo.ANTIALIAS_BEST)
-            ctx.set_source_rgb(r, g, b)
-            ctx.arc(w / 2.0, h / 2.0, min(w, h) / 2.0 - 1.0, 0.0, 2.0 * 3.14159265)
-            ctx.fill_preserve()
-            ctx.set_source_rgba(1.0, 1.0, 1.0, 0.35)
-            ctx.set_line_width(1.0)
-            ctx.stroke()
-            return False
-
-        dot.connect('draw', _draw)
-        return dot
+    def _make_color_dot(self, hex_color: Optional[str]) -> Gtk.DrawingArea:
+        return make_color_dot(hex_color)
 
     def _select_overlay_color(self, hex_color: str) -> None:
-        norm = normalize_hex_color(hex_color, DEFAULT_IDLE_OVERLAY_COLOR)
-        self._draft_overlay_color = norm
-        for col, btn in self._overlay_color_buttons.items():
-            ctx = btn.get_style_context()
-            if col == norm:
-                ctx.add_class('active')
-            else:
-                ctx.remove_class('active')
-
-        is_custom = norm not in self._overlay_color_buttons
-        custom_ctx = self.idle_custom_color_btn.get_style_context()
-        if is_custom:
-            custom_ctx.add_class('active')
-        else:
-            custom_ctx.remove_class('active')
-        self._custom_color_dot._dot_rgb = parse_hex_color(norm)  # type: ignore[attr-defined]
-        self._custom_color_dot.queue_draw()
-        self._refresh_overlay_preview()
+        select_overlay_color(self, hex_color)
 
     def _on_custom_color_clicked(self, _btn: Gtk.Button) -> None:
-        dialog = Gtk.ColorChooserDialog(
-            title=tr(self._lang(), 'idle_color_dialog_title'),
-            parent=self._get_parent_window(),
-        )
-        dialog.set_use_alpha(False)
-        rgba = Gdk.RGBA()
-        rgba.parse(self._draft_overlay_color)
-        dialog.set_rgba(rgba)
-        self._color_dialog_open = True
-        try:
-            if dialog.run() == Gtk.ResponseType.OK:
-                chosen = dialog.get_rgba()
-                hex_col = '#{:02x}{:02x}{:02x}'.format(
-                    max(0, min(255, int(round(chosen.red * 255)))),
-                    max(0, min(255, int(round(chosen.green * 255)))),
-                    max(0, min(255, int(round(chosen.blue * 255)))),
-                )
-                self._select_overlay_color(hex_col)
-        finally:
-            dialog.destroy()
-            self._color_dialog_open = False
+        on_custom_color_clicked(self, _btn)
 
     def _on_opacity_changed(self, scale: Gtk.Scale) -> None:
-        pct = int(round(scale.get_value()))
-        self.idle_opacity_val_lbl.set_text(f'{pct}%')
-        self._refresh_overlay_more_summary()
-        self._refresh_overlay_preview()
+        on_opacity_changed(self, scale)
 
-    def _on_overlay_size_changed(self, _scale: Gtk.Scale) -> None:
-        pct = int(round(self.idle_overlay_size_scale.get_value()))
-        if pct >= MAX_IDLE_OVERLAY_SIZE_PCT:
-            self.idle_overlay_size_val_lbl.set_text(tr(self._lang(), 'idle_overlay_size_full'))
-        else:
-            self.idle_overlay_size_val_lbl.set_text(f'{pct}%')
-        matched_key = next((k for k, p in OVERLAY_SIZE_PRESETS if p == pct), None)
-        self._style_segmented_buttons(self._overlay_size_preset_buttons, matched_key)
-        is_partial = pct < MAX_IDLE_OVERLAY_SIZE_PCT
-        self.overlay_position_revealer.set_reveal_child(is_partial)
-        self.overlay_pos_row.set_sensitive(is_partial)
-        self.overlay_drag_hint_lbl.set_sensitive(is_partial)
-        self._refresh_overlay_preview()
+    def _on_overlay_size_changed(self, pct: int) -> None:
+        on_overlay_size_changed(self, pct)
 
-    def _select_overlay_position(self, pos_x: float, pos_y: float) -> None:
-        self._draft_overlay_pos_x = max(0.0, min(1.0, float(pos_x)))
-        self._draft_overlay_pos_y = max(0.0, min(1.0, float(pos_y)))
-        self._refresh_overlay_pos_buttons()
-        self._refresh_overlay_preview()
+    def _select_overlay_position(self, px: float, py: float) -> None:
+        select_overlay_position(self, px, py)
 
-    def _on_overlay_pos_dragged(self, pos_x: float, pos_y: float) -> None:
-        self._draft_overlay_pos_x = max(0.0, min(1.0, float(pos_x)))
-        self._draft_overlay_pos_y = max(0.0, min(1.0, float(pos_y)))
-        self._refresh_overlay_pos_buttons()
+    def _on_overlay_pos_dragged(self, px: float, py: float) -> None:
+        on_overlay_pos_dragged(self, px, py)
 
     def _refresh_overlay_pos_buttons(self) -> None:
-        matched = None
-        for key, px, py in OVERLAY_POSITION_PRESETS:
-            if abs(self._draft_overlay_pos_x - px) <= 0.03 and abs(self._draft_overlay_pos_y - py) <= 0.03:
-                matched = key
-                break
-        self._style_segmented_buttons(self._overlay_pos_buttons, matched)
+        refresh_overlay_pos_buttons(self)
 
     def _refresh_overlay_preview(self) -> None:
-        opacity = max(
-            MIN_IDLE_OVERLAY_OPACITY,
-            min(MAX_IDLE_OVERLAY_OPACITY, self.idle_opacity_scale.get_value() / 100.0),
-        )
-        size_pct = max(
-            MIN_IDLE_OVERLAY_SIZE_PCT,
-            min(MAX_IDLE_OVERLAY_SIZE_PCT, int(round(self.idle_overlay_size_scale.get_value()))),
-        )
-        self.overlay_size_preview.set_preview(
-            self._draft_overlay_color,
-            opacity,
-            size_pct,
-            pos_x=self._draft_overlay_pos_x,
-            pos_y=self._draft_overlay_pos_y,
-        )
+        refresh_overlay_preview(self)
 
     def _on_preview_overlay_clicked(self, _btn: Gtk.Button) -> None:
-        if self.on_preview_idle_overlay:
-            opacity = max(
-                MIN_IDLE_OVERLAY_OPACITY,
-                min(MAX_IDLE_OVERLAY_OPACITY, self.idle_opacity_scale.get_value() / 100.0),
-            )
-            size_pct = max(
-                MIN_IDLE_OVERLAY_SIZE_PCT,
-                min(MAX_IDLE_OVERLAY_SIZE_PCT, int(round(self.idle_overlay_size_scale.get_value()))),
-            )
-            self.on_preview_idle_overlay(
-                self._draft_overlay_color,
-                opacity,
-                size_pct,
-                self._draft_overlay_pos_x,
-                self._draft_overlay_pos_y,
-            )
+        on_preview_overlay_clicked(self, _btn)
 
     def _on_sound_preset_changed(self, combo: Gtk.ComboBoxText) -> None:
-        active = combo.get_active_id()
-        if active in VALID_SOUND_PRESETS:
-            self._draft_sound_preset = active
+        on_sound_preset_changed(self, combo)
 
     def _on_sound_volume_changed(self, scale: Gtk.Scale) -> None:
-        vol = int(round(scale.get_value()))
-        self.sound_volume_val_lbl.set_text(f'{vol}%')
+        on_sound_volume_changed(self, scale)
 
     def _on_test_sound_clicked(self, _btn: Gtk.Button) -> None:
-        if self.on_test_sound:
-            vol = max(MIN_SOUND_VOLUME, min(MAX_SOUND_VOLUME, int(round(self.sound_volume_scale.get_value()))))
-            self.on_test_sound(vol, self._draft_sound_preset)
+        on_test_sound_clicked(self, _btn)
 
     def _on_reload_clicked(self, _btn: Gtk.Button) -> None:
         on_reload_clicked(self, _btn)
@@ -1920,16 +1435,11 @@ class SettingsPanel(Gtk.Box):
     def update_linked_status(self, linked: Optional[LinkedAccountsState]) -> None:
         update_linked_status(self, linked)
 
-    def _repopulate_refresh_combo(self, lang: str) -> None:
-        repopulate_refresh_combo(self, lang)
+    def _repopulate_refresh_combo(self, lang: str, selected_id: Optional[str] = None) -> None:
+        repopulate_refresh_combo(self, lang, selected_id)
 
     def _repopulate_sound_combo(self, lang: str, selected_id: Optional[str] = None) -> None:
-        prev_id = selected_id or self._draft_sound_preset or DEFAULT_SOUND_PRESET
-        self.sound_preset_combo.remove_all()
-        for preset in VALID_SOUND_PRESETS:
-            self.sound_preset_combo.append(preset, tr(lang, f'sound_preset_{preset}'))
-        if not self.sound_preset_combo.set_active_id(prev_id):
-            self.sound_preset_combo.set_active_id(DEFAULT_SOUND_PRESET)
+        repopulate_sound_combo(self, lang, selected_id)
 
     def apply_language(self, lang: str) -> None:
         norm = normalize_lang(lang)
