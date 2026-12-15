@@ -79,6 +79,24 @@ from xattendo_widget.ui.settings.about_tab import (
     on_update_clicked,
     set_available_update,
 )
+from xattendo_widget.ui.settings.general_accounts import (
+    build_accounts_section,
+    on_clear_cookies_clicked,
+    on_web_login_clicked,
+    refresh_acc_sync_summary,
+    select_browser,
+    update_linked_status,
+)
+from xattendo_widget.ui.settings.general_display import (
+    build_display_section,
+    build_general_tab,
+    build_language_section,
+    on_language_selected,
+    on_preset_clicked,
+    repopulate_refresh_combo,
+    select_period_start_day,
+    select_pill_mode,
+)
 from xattendo_widget.ui.settings.controls import (
     DurationStepper,
     _format_hm_colon,
@@ -304,297 +322,16 @@ class SettingsPanel(Gtk.Box):
     # Tab 1: General (Accounts, Language, Top Bar & Display)
     # ------------------------------------------------------------------
     def _build_general_tab(self) -> Gtk.Widget:
-        page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
-        page.set_border_width(14)
-        page.pack_start(self._build_accounts_section(), False, False, 0)
-        page.pack_start(self._build_language_section(), False, False, 0)
-        page.pack_start(self._build_display_section(), False, False, 0)
-        return page
+        return build_general_tab(self)
 
     def _build_accounts_section(self) -> Gtk.Widget:
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        box.get_style_context().add_class('xattendo-section')
-
-        hdr_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        self.acc_sec_title = Gtk.Label(xalign=0)
-        self.acc_sec_title.get_style_context().add_class('xattendo-section-title')
-        self.acc_synced_lbl = Gtk.Label(xalign=1)
-        self.acc_synced_lbl.get_style_context().add_class('xattendo-hint')
-        hdr_row.pack_start(self.acc_sec_title, True, True, 0)
-        hdr_row.pack_end(self.acc_synced_lbl, False, False, 0)
-        box.pack_start(hdr_row, False, False, 0)
-
-        # Single-line compact status row: 42 Intra ● Linked   Attendo ● Linked
-        status_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
-        intra_grp = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=5)
-        intra_name_lbl = Gtk.Label(label='42 Intra', xalign=0)
-        intra_name_lbl.get_style_context().add_class('xattendo-field-label')
-        self.intra_dot_lbl = Gtk.Label(label='●')
-        self.intra_dot_lbl.get_style_context().add_class('xattendo-account-dot')
-        self.intra_status_lbl = Gtk.Label(xalign=0)
-        self.intra_status_lbl.get_style_context().add_class('xattendo-account-state')
-        intra_grp.pack_start(intra_name_lbl, False, False, 0)
-        intra_grp.pack_start(self.intra_dot_lbl, False, False, 0)
-        intra_grp.pack_start(self.intra_status_lbl, False, False, 0)
-
-        att_grp = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=5)
-        att_name_lbl = Gtk.Label(label='Attendo', xalign=0)
-        att_name_lbl.get_style_context().add_class('xattendo-field-label')
-        self.attendo_dot_lbl = Gtk.Label(label='●')
-        self.attendo_dot_lbl.get_style_context().add_class('xattendo-account-dot')
-        self.attendo_status_lbl = Gtk.Label(xalign=0)
-        self.attendo_status_lbl.get_style_context().add_class('xattendo-account-state')
-        att_grp.pack_start(att_name_lbl, False, False, 0)
-        att_grp.pack_start(self.attendo_dot_lbl, False, False, 0)
-        att_grp.pack_start(self.attendo_status_lbl, False, False, 0)
-
-        status_row.pack_start(intra_grp, False, False, 0)
-        status_row.pack_start(att_grp, False, False, 4)
-        box.pack_start(status_row, False, False, 0)
-
-        # Full-width white primary CTA: Sync Now
-        self.sync_now_btn = Gtk.Button()
-        self.sync_now_btn.get_style_context().add_class('xattendo-btn-sync')
-        self.sync_now_btn.connect('clicked', lambda *_: self.on_sync_accounts())
-        box.pack_start(self.sync_now_btn, False, False, 2)
-
-        # Disclosure 1: Sign in & auto-sync (every X s/m)
-        sync_body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        self.web_login_btn = Gtk.Button()
-        self.web_login_btn.get_style_context().add_class('xattendo-btn')
-        self.web_login_btn.connect('clicked', self._on_web_login_clicked)
-        sync_body.pack_start(self.web_login_btn, False, False, 0)
-
-        int_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-        self.refresh_int_lbl = Gtk.Label(xalign=0)
-        self.refresh_int_lbl.get_style_context().add_class('xattendo-field-label')
-        self.refresh_combo = Gtk.ComboBoxText()
-        self.refresh_combo.connect('changed', lambda *_: self._refresh_acc_sync_summary())
-        int_row.pack_start(self.refresh_int_lbl, True, True, 0)
-        int_row.pack_end(self.refresh_combo, False, False, 0)
-        sync_body.pack_start(int_row, False, False, 0)
-
-        # Nested Disclosure 2: Browser & cookies
-        adv_body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        self.browser_lbl = Gtk.Label(xalign=0)
-        self.browser_lbl.get_style_context().add_class('xattendo-hint')
-        adv_body.pack_start(self.browser_lbl, False, False, 0)
-
-        self.browser_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
-        self.browser_row.set_homogeneous(True)
-        for b in VALID_BROWSERS:
-            btn = Gtk.Button()
-            btn.get_style_context().add_class('xattendo-btn')
-            btn.connect('clicked', lambda _b, br=b: self._select_browser(br))
-            self.browser_row.pack_start(btn, True, True, 0)
-            self._browser_buttons[b] = btn
-        adv_body.pack_start(self.browser_row, False, False, 0)
-
-        self.period_start_day_lbl = Gtk.Label(xalign=0)
-        self.period_start_day_lbl.get_style_context().add_class('xattendo-hint')
-        adv_body.pack_start(self.period_start_day_lbl, False, False, 0)
-
-        self.period_day_row1 = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=5)
-        self.period_day_row1.set_homogeneous(True)
-        for wd in (None, 0, 1, 2):
-            btn = Gtk.Button()
-            btn.connect('clicked', lambda _b, w=wd: self._select_period_start_day(w))
-            self.period_day_row1.pack_start(btn, True, True, 0)
-            self._period_day_buttons[wd] = btn
-        adv_body.pack_start(self.period_day_row1, False, False, 0)
-
-        self.period_day_row2 = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=5)
-        self.period_day_row2.set_homogeneous(True)
-        for wd in (3, 4, 5, 6):
-            btn = Gtk.Button()
-            btn.connect('clicked', lambda _b, w=wd: self._select_period_start_day(w))
-            self.period_day_row2.pack_start(btn, True, True, 0)
-            self._period_day_buttons[wd] = btn
-        adv_body.pack_start(self.period_day_row2, False, False, 0)
-
-        adv_actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        adv_actions.set_homogeneous(True)
-        self.relink_btn = Gtk.Button()
-        self.relink_btn.get_style_context().add_class('xattendo-btn')
-        self.relink_btn.connect('clicked', self._on_web_login_clicked)
-        self.clear_cookies_btn = Gtk.Button()
-        self.clear_cookies_btn.get_style_context().add_class('xattendo-btn')
-        self.clear_cookies_btn.get_style_context().add_class('xattendo-btn-danger')
-        self.clear_cookies_btn.get_style_context().add_class('xattendo-btn-danger-text')
-        self.clear_cookies_btn.connect('clicked', self._on_clear_cookies_clicked)
-        adv_actions.pack_start(self.relink_btn, True, True, 0)
-        adv_actions.pack_start(self.clear_cookies_btn, True, True, 0)
-        adv_body.pack_start(adv_actions, False, False, 2)
-
-        (
-            acc_adv_wrap,
-            self.acc_adv_btn,
-            self.acc_adv_title_lbl,
-            self.acc_adv_summary_lbl,
-            self.acc_adv_chev_lbl,
-            self.acc_adv_revealer,
-        ) = self._build_disclosure_row(adv_body)
-        sync_body.pack_start(acc_adv_wrap, False, False, 0)
-
-        (
-            acc_sync_wrap,
-            self.acc_sync_btn,
-            self.acc_sync_title_lbl,
-            self.acc_sync_summary_lbl,
-            self.acc_sync_chev_lbl,
-            self.acc_sync_revealer,
-        ) = self._build_disclosure_row(sync_body)
-        box.pack_start(acc_sync_wrap, False, False, 0)
-        return box
+        return build_accounts_section(self)
 
     def _build_language_section(self) -> Gtk.Widget:
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        box.get_style_context().add_class('xattendo-section')
-
-        self.lang_sec_title = Gtk.Label(xalign=0)
-        self.lang_sec_title.get_style_context().add_class('xattendo-section-title')
-        box.pack_start(self.lang_sec_title, False, False, 0)
-
-        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-        self.lang_field_lbl = Gtk.Label(xalign=0)
-        self.lang_field_lbl.get_style_context().add_class('xattendo-field-label')
-        row.pack_start(self.lang_field_lbl, True, True, 0)
-
-        self.lang_seg_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=2)
-        self.lang_seg_box.set_homogeneous(True)
-        self.lang_seg_box.get_style_context().add_class('xattendo-segmented')
-        for code, title in (('en', 'English'), ('fr', 'Français'), ('ar', 'العربية')):
-            btn = Gtk.Button(label=title)
-            btn.get_style_context().add_class('xattendo-seg-btn')
-            btn.connect('clicked', lambda _b, c=code: self._on_language_selected(c))
-            self.lang_seg_box.pack_start(btn, True, True, 0)
-            self._lang_buttons[code] = btn
-        row.pack_end(self.lang_seg_box, False, False, 0)
-        box.pack_start(row, False, False, 0)
-        return box
+        return build_language_section(self)
 
     def _build_display_section(self) -> Gtk.Widget:
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=9)
-        box.get_style_context().add_class('xattendo-section')
-
-        self.topbar_sec_title = Gtk.Label(xalign=0)
-        self.topbar_sec_title.get_style_context().add_class('xattendo-section-title')
-        box.pack_start(self.topbar_sec_title, False, False, 0)
-
-        mode_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-        self.topbar_mode_lbl = Gtk.Label(xalign=0)
-        self.topbar_mode_lbl.get_style_context().add_class('xattendo-field-label')
-        self.top_bar_switch = Gtk.Switch()
-        self.top_bar_switch.connect('notify::active', lambda sw, *_: self.preset_row.set_sensitive(sw.get_active()))
-        mode_row.pack_start(self.topbar_mode_lbl, True, True, 0)
-        mode_row.pack_end(self.top_bar_switch, False, False, 0)
-        box.pack_start(mode_row, False, False, 0)
-
-        pin_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-        self.pin_pos_lbl = Gtk.Label(xalign=0)
-        self.pin_pos_lbl.get_style_context().add_class('xattendo-field-label')
-        self.pin_switch = Gtk.Switch()
-        pin_row.pack_start(self.pin_pos_lbl, True, True, 0)
-        pin_row.pack_end(self.pin_switch, False, False, 0)
-        box.pack_start(pin_row, False, False, 0)
-
-        eta_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-        self.show_pill_eta_lbl = Gtk.Label(xalign=0)
-        self.show_pill_eta_lbl.get_style_context().add_class('xattendo-field-label')
-        self.show_pill_eta_switch = Gtk.Switch()
-        eta_row.pack_start(self.show_pill_eta_lbl, True, True, 0)
-        eta_row.pack_end(self.show_pill_eta_switch, False, False, 0)
-        box.pack_start(eta_row, False, False, 0)
-
-        notif_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-        self.notif_lbl = Gtk.Label(xalign=0)
-        self.notif_lbl.get_style_context().add_class('xattendo-field-label')
-        self.notif_switch = Gtk.Switch()
-        self.notif_switch.connect('notify::active', lambda sw, *_: self._sync_notif_sensitivity())
-        notif_row.pack_start(self.notif_lbl, True, True, 0)
-        notif_row.pack_end(self.notif_switch, False, False, 0)
-        box.pack_start(notif_row, False, False, 0)
-
-        # Disclosure: Advanced (Bar position, Pill display, Notification details)
-        adv_body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-
-        pos_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-        self.bar_pos_lbl = Gtk.Label(xalign=0)
-        self.bar_pos_lbl.get_style_context().add_class('xattendo-field-label')
-        pos_row.pack_start(self.bar_pos_lbl, True, True, 0)
-        self.preset_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=2)
-        self.preset_row.set_homogeneous(True)
-        self.preset_row.get_style_context().add_class('xattendo-segmented')
-        for preset in ('left', 'center_right', 'right'):
-            btn = Gtk.Button()
-            btn.get_style_context().add_class('xattendo-seg-btn')
-            btn.connect('clicked', lambda _b, p=preset: self._on_preset_clicked(p))
-            self.preset_row.pack_start(btn, True, True, 0)
-            self._preset_buttons[preset] = btn
-        pos_row.pack_end(self.preset_row, False, False, 0)
-        adv_body.pack_start(pos_row, False, False, 0)
-
-        disp_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-        self.pill_mode_lbl = Gtk.Label(xalign=0)
-        self.pill_mode_lbl.get_style_context().add_class('xattendo-field-label')
-        disp_row.pack_start(self.pill_mode_lbl, True, True, 0)
-        self.pill_mode_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=2)
-        self.pill_mode_row.set_homogeneous(True)
-        self.pill_mode_row.get_style_context().add_class('xattendo-segmented')
-        for mode in VALID_PILL_MODES:
-            btn = Gtk.Button()
-            btn.get_style_context().add_class('xattendo-seg-btn')
-            btn.connect('clicked', lambda _b, m=mode: self._select_pill_mode(m))
-            self.pill_mode_row.pack_start(btn, True, True, 0)
-            self._mode_buttons[mode] = btn
-        disp_row.pack_end(self.pill_mode_row, False, False, 0)
-        adv_body.pack_start(disp_row, False, False, 0)
-
-        adv_body.pack_start(self._make_divider(), False, False, 0)
-
-        self.notif_details_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        goal_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-        self.goal_notify_lbl = Gtk.Label(xalign=0)
-        self.goal_notify_lbl.get_style_context().add_class('xattendo-field-label')
-        self.goal_notify_switch = Gtk.Switch()
-        goal_row.pack_start(self.goal_notify_lbl, True, True, 0)
-        goal_row.pack_end(self.goal_notify_switch, False, False, 0)
-        self.notif_details_box.pack_start(goal_row, False, False, 0)
-
-        almost_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-        self.almost_lbl = Gtk.Label(xalign=0)
-        self.almost_lbl.get_style_context().add_class('xattendo-field-label')
-        self.almost_switch = Gtk.Switch()
-        self.almost_switch.connect('notify::active', lambda sw, *_: self.almost_spin.set_sensitive(sw.get_active()))
-        almost_row.pack_start(self.almost_lbl, True, True, 0)
-        almost_row.pack_end(self.almost_switch, False, False, 0)
-        self.notif_details_box.pack_start(almost_row, False, False, 0)
-
-        min_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-        self.almost_min_lbl = Gtk.Label(xalign=0)
-        self.almost_min_lbl.get_style_context().add_class('xattendo-hint')
-        adj = Gtk.Adjustment(value=DEFAULT_ALMOST_GOAL_MINUTES, lower=5, upper=120, step_increment=5, page_increment=15)
-        self.almost_spin = Gtk.SpinButton(adjustment=adj, numeric=True)
-        self.almost_spin.set_width_chars(3)
-        self.min_unit_lbl = Gtk.Label(xalign=0)
-        self.min_unit_lbl.get_style_context().add_class('xattendo-hint')
-        min_row.pack_start(self.almost_min_lbl, True, True, 0)
-        min_row.pack_end(self.min_unit_lbl, False, False, 2)
-        min_row.pack_end(self.almost_spin, False, False, 4)
-        self.notif_details_box.pack_start(min_row, False, False, 0)
-
-        adv_body.pack_start(self.notif_details_box, False, False, 0)
-
-        (
-            display_adv_wrap,
-            self.display_adv_btn,
-            self.display_adv_title_lbl,
-            self.display_adv_summary_lbl,
-            self.display_adv_chev_lbl,
-            self.display_adv_revealer,
-        ) = self._build_disclosure_row(adv_body)
-        box.pack_start(display_adv_wrap, False, False, 0)
-        return box
+        return build_display_section(self)
 
     # ------------------------------------------------------------------
     # Tab 2: Goals (Period Target >=30h, 7 Chronological Slots, Summary, Off Days)
@@ -1342,16 +1079,7 @@ class SettingsPanel(Gtk.Box):
         self.notif_details_box.set_sensitive(active)
 
     def _refresh_acc_sync_summary(self) -> None:
-        lang = self._lang()
-        raw_id = self.refresh_combo.get_active_id() or str(DEFAULT_REFRESH_INTERVAL)
-        try:
-            sec = int(raw_id)
-        except ValueError:
-            sec = DEFAULT_REFRESH_INTERVAL
-        if sec < 60:
-            self.acc_sync_summary_lbl.set_text(tr(lang, 'sync_summary_sec', sec=sec))
-        else:
-            self.acc_sync_summary_lbl.set_text(tr(lang, 'sync_summary_min', min=max(1, sec // 60)))
+        refresh_acc_sync_summary(self)
 
     def _refresh_trigger_summary(self) -> None:
         lang = self._lang()
@@ -1370,38 +1098,20 @@ class SettingsPanel(Gtk.Box):
         pct = int(round(self.idle_opacity_scale.get_value()))
         self.overlay_more_summary_lbl.set_text(tr(lang, 'overlay_more_summary', opacity=pct))
 
-    def _on_language_selected(self, lang: str) -> None:
-        norm = normalize_lang(lang)
-        if self.config_service.config.language == norm:
-            return
-        self.config_service.config.language = norm
-        self.config_service.save(notify=True)
-        self.apply_language(norm)
+    def _on_language_selected(self, lang_code: str) -> None:
+        on_language_selected(self, lang_code)
 
     def _select_pill_mode(self, mode: str) -> None:
-        self._draft_mode = mode
-        self._style_segmented_buttons(self._mode_buttons, mode)
+        select_pill_mode(self, mode)
 
     def _on_preset_clicked(self, preset: str) -> None:
-        self._style_segmented_buttons(self._preset_buttons, preset)
-        if self.on_top_bar_preset:
-            self.on_top_bar_preset(preset)
+        on_preset_clicked(self, preset)
 
     def _select_browser(self, browser: str) -> None:
-        self._draft_browser = browser
-        for b, btn in self._browser_buttons.items():
-            ctx = btn.get_style_context()
-            ctx.remove_class('xattendo-btn')
-            ctx.remove_class('xattendo-btn-primary')
-            ctx.add_class('xattendo-btn-primary' if b == browser else 'xattendo-btn')
+        select_browser(self, browser)
 
-    def _select_period_start_day(self, weekday: Optional[int]) -> None:
-        self._draft_period_start_weekday = weekday
-        for wd, btn in self._period_day_buttons.items():
-            ctx = btn.get_style_context()
-            ctx.remove_class('xattendo-btn')
-            ctx.remove_class('xattendo-btn-primary')
-            ctx.add_class('xattendo-btn-primary' if wd == weekday else 'xattendo-btn')
+    def _select_period_start_day(self, wd: Optional[int]) -> None:
+        select_period_start_day(self, wd)
 
     def _on_period_target_changed(self, minutes: int) -> None:
         self._draft_period_target_hours = max(
@@ -2208,46 +1918,10 @@ class SettingsPanel(Gtk.Box):
         on_quit_clicked(self, _btn)
 
     def update_linked_status(self, linked: Optional[LinkedAccountsState]) -> None:
-        self._linked_state = linked
-        lang = self._lang()
-        intra_ok = bool(linked and linked.intra_linked)
-        att_ok = bool(linked and linked.attendo_linked)
+        update_linked_status(self, linked)
 
-        for widgets, ok in (
-            ((self.intra_dot_lbl, self.intra_status_lbl), intra_ok),
-            ((self.attendo_dot_lbl, self.attendo_status_lbl), att_ok),
-        ):
-            for w in widgets:
-                ctx = w.get_style_context()
-                if ok:
-                    ctx.add_class('linked')
-                else:
-                    ctx.remove_class('linked')
-
-        self.intra_status_lbl.set_text(tr(lang, 'linked_badge' if intra_ok else 'not_linked_badge'))
-        self.attendo_status_lbl.set_text(tr(lang, 'linked_badge' if att_ok else 'not_linked_badge'))
-
-        if linked is None or not linked.fetched_at:
-            self.acc_synced_lbl.set_text(tr(lang, 'not_synced_yet'))
-            self._refresh_goals_ui()
-            return
-        age = max(0, int(time.time() - linked.fetched_at))
-        if age < 60:
-            self.acc_synced_lbl.set_text(tr(lang, 'synced_just_now'))
-        elif age < 3600:
-            self.acc_synced_lbl.set_text(tr(lang, 'synced_min_ago', mins=age // 60))
-        else:
-            self.acc_synced_lbl.set_text(tr(lang, 'synced_hr_ago', hours=age // 3600))
-        self._refresh_goals_ui()
-
-    def _repopulate_refresh_combo(self, lang: str, selected_id: Optional[str] = None) -> None:
-        prev_id = selected_id or self.refresh_combo.get_active_id() or str(DEFAULT_REFRESH_INTERVAL)
-        self.refresh_combo.remove_all()
-        for sec in SYNC_INTERVAL_OPTIONS:
-            self.refresh_combo.append(str(sec), tr(lang, f'sync_opt_{sec}'))
-        if not self.refresh_combo.set_active_id(prev_id):
-            self.refresh_combo.set_active_id(str(DEFAULT_REFRESH_INTERVAL))
-        self._refresh_acc_sync_summary()
+    def _repopulate_refresh_combo(self, lang: str) -> None:
+        repopulate_refresh_combo(self, lang)
 
     def _repopulate_sound_combo(self, lang: str, selected_id: Optional[str] = None) -> None:
         prev_id = selected_id or self._draft_sound_preset or DEFAULT_SOUND_PRESET
@@ -2612,16 +2286,10 @@ class SettingsPanel(Gtk.Box):
             self.on_open_guide()
 
     def _on_web_login_clicked(self, _btn: Gtk.Button) -> None:
-        if self.on_open_web_login is not None:
-            self.on_open_web_login('both')
-        else:
-            self.on_open_url(ATTENDO_LOGIN_URL)
+        on_web_login_clicked(self, _btn)
 
     def _on_clear_cookies_clicked(self, _btn: Gtk.Button) -> None:
-        self.config_service.config.browser_preference = self._draft_browser
-        self.acc_synced_lbl.set_text(tr(self._lang(), 'clearing_cookies_status'))
-        if self.on_clear_cookies_and_sync is not None:
-            self.on_clear_cookies_and_sync()
+        on_clear_cookies_clicked(self, _btn)
 
     def sync_captured_credentials(self) -> None:
         """Kept as a no-op hook for PillWindow credential capture callbacks."""
