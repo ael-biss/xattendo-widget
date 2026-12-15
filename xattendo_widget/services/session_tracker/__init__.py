@@ -17,16 +17,19 @@ from xattendo_widget.services.session_tracker.storage import (
     _read_sqlite_day_locks,
     _save_ledger_atomic,
 )
-from xattendo_widget.services.session_tracker.tracker import STALE_SESSION_TIMEOUT_SEC, SessionTracker
+from xattendo_widget.services.session_tracker.tracker import (
+    STALE_SESSION_TIMEOUT_SEC,
+    SessionTracker,
+)
 
 __all__ = [
-    'STALE_SESSION_TIMEOUT_SEC',
-    'SessionTracker',
-    'parse_loginctl_timestamp',
-    'get_current_x11_session',
-    'read_seat0_lock_state',
-    'merge_session_intervals',
-    'normalize_and_sum_locks',
-    'compute_window_totals',
-    'compute_session_stats',
+    "STALE_SESSION_TIMEOUT_SEC",
+    "SessionTracker",
+    "parse_loginctl_timestamp",
+    "get_current_x11_session",
+    "read_seat0_lock_state",
+    "merge_session_intervals",
+    "normalize_and_sum_locks",
+    "compute_window_totals",
+    "compute_session_stats",
 ]

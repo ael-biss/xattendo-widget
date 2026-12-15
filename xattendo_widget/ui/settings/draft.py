@@ -34,8 +34,8 @@ from xattendo_widget.models import (
 class SettingsDraft:
     """Editable draft snapshot of UserConfig fields edited in SettingsPanel."""
 
-    pill_mode: str = 'hms'
-    browser_pref: str = 'auto'
+    pill_mode: str = "hms"
+    browser_pref: str = "auto"
     period_start_weekday: Optional[int] = None
     period_target_hours: float = DEFAULT_PERIOD_TARGET_HOURS
     manual_enabled: bool = False
@@ -54,19 +54,33 @@ class SettingsDraft:
     sound_volume: int = 60
 
     @classmethod
-    def from_config(cls, cfg: UserConfig) -> 'SettingsDraft':
+    def from_config(cls, cfg: UserConfig) -> "SettingsDraft":
         return cls(
-            pill_mode=cfg.pill_display_mode if cfg.pill_display_mode in VALID_PILL_MODES else 'hms',
-            browser_pref=cfg.browser_preference if cfg.browser_preference in VALID_BROWSERS else 'auto',
+            pill_mode=(
+                cfg.pill_display_mode
+                if cfg.pill_display_mode in VALID_PILL_MODES
+                else "hms"
+            ),
+            browser_pref=(
+                cfg.browser_preference
+                if cfg.browser_preference in VALID_BROWSERS
+                else "auto"
+            ),
             period_start_weekday=cfg.period_start_weekday,
             period_target_hours=max(
                 MIN_PERIOD_TARGET_HOURS,
-                min(MAX_PERIOD_TARGET_HOURS, float(cfg.period_target_hours or DEFAULT_PERIOD_TARGET_HOURS)),
+                min(
+                    MAX_PERIOD_TARGET_HOURS,
+                    float(cfg.period_target_hours or DEFAULT_PERIOD_TARGET_HOURS),
+                ),
             ),
             manual_enabled=bool(cfg.manual_daily_target_enabled),
             manual_default_minutes=max(
                 MIN_MANUAL_DAILY_TARGET_MINUTES,
-                min(MAX_MANUAL_DAILY_TARGET_MINUTES, int(cfg.manual_daily_target_minutes)),
+                min(
+                    MAX_MANUAL_DAILY_TARGET_MINUTES,
+                    int(cfg.manual_daily_target_minutes),
+                ),
             ),
             manual_daily_targets=dict(cfg.manual_daily_targets),
             date_daily_targets=dict(cfg.date_daily_targets),
@@ -74,17 +88,36 @@ class SettingsDraft:
             skipped_dates=list(cfg.skipped_dates),
             unskipped_dates=list(cfg.unskipped_dates),
             overlay_color=normalize_hex_color(cfg.idle_overlay_color),
-            overlay_opacity=round(max(MIN_IDLE_OVERLAY_OPACITY, min(MAX_IDLE_OVERLAY_OPACITY, float(cfg.idle_overlay_opacity))), 2),
-            overlay_size_pct=max(MIN_IDLE_OVERLAY_SIZE_PCT, min(MAX_IDLE_OVERLAY_SIZE_PCT, int(cfg.idle_overlay_size_pct))),
+            overlay_opacity=round(
+                max(
+                    MIN_IDLE_OVERLAY_OPACITY,
+                    min(MAX_IDLE_OVERLAY_OPACITY, float(cfg.idle_overlay_opacity)),
+                ),
+                2,
+            ),
+            overlay_size_pct=max(
+                MIN_IDLE_OVERLAY_SIZE_PCT,
+                min(MAX_IDLE_OVERLAY_SIZE_PCT, int(cfg.idle_overlay_size_pct)),
+            ),
             overlay_pos_x=round(max(0.0, min(1.0, float(cfg.idle_overlay_pos_x))), 2),
             overlay_pos_y=round(max(0.0, min(1.0, float(cfg.idle_overlay_pos_y))), 2),
-            sound_preset=cfg.sound_preset if cfg.sound_preset in VALID_SOUND_PRESETS else DEFAULT_SOUND_PRESET,
-            sound_volume=max(MIN_SOUND_VOLUME, min(MAX_SOUND_VOLUME, int(cfg.sound_volume))),
+            sound_preset=(
+                cfg.sound_preset
+                if cfg.sound_preset in VALID_SOUND_PRESETS
+                else DEFAULT_SOUND_PRESET
+            ),
+            sound_volume=max(
+                MIN_SOUND_VOLUME, min(MAX_SOUND_VOLUME, int(cfg.sound_volume))
+            ),
         )
 
     def apply_to_config(self, cfg: UserConfig) -> None:
-        cfg.pill_display_mode = self.pill_mode if self.pill_mode in VALID_PILL_MODES else 'hms'
-        cfg.browser_preference = self.browser_pref if self.browser_pref in VALID_BROWSERS else 'auto'
+        cfg.pill_display_mode = (
+            self.pill_mode if self.pill_mode in VALID_PILL_MODES else "hms"
+        )
+        cfg.browser_preference = (
+            self.browser_pref if self.browser_pref in VALID_BROWSERS else "auto"
+        )
         cfg.period_start_weekday = self.period_start_weekday
         cfg.period_target_hours = max(
             MIN_PERIOD_TARGET_HOURS,
@@ -101,9 +134,24 @@ class SettingsDraft:
         cfg.skipped_dates = sorted(set(self.skipped_dates))
         cfg.unskipped_dates = sorted(set(self.unskipped_dates))
         cfg.idle_overlay_color = normalize_hex_color(self.overlay_color)
-        cfg.idle_overlay_opacity = round(max(MIN_IDLE_OVERLAY_OPACITY, min(MAX_IDLE_OVERLAY_OPACITY, float(self.overlay_opacity))), 2)
-        cfg.idle_overlay_size_pct = max(MIN_IDLE_OVERLAY_SIZE_PCT, min(MAX_IDLE_OVERLAY_SIZE_PCT, int(self.overlay_size_pct)))
+        cfg.idle_overlay_opacity = round(
+            max(
+                MIN_IDLE_OVERLAY_OPACITY,
+                min(MAX_IDLE_OVERLAY_OPACITY, float(self.overlay_opacity)),
+            ),
+            2,
+        )
+        cfg.idle_overlay_size_pct = max(
+            MIN_IDLE_OVERLAY_SIZE_PCT,
+            min(MAX_IDLE_OVERLAY_SIZE_PCT, int(self.overlay_size_pct)),
+        )
         cfg.idle_overlay_pos_x = round(max(0.0, min(1.0, float(self.overlay_pos_x))), 2)
         cfg.idle_overlay_pos_y = round(max(0.0, min(1.0, float(self.overlay_pos_y))), 2)
-        cfg.sound_preset = self.sound_preset if self.sound_preset in VALID_SOUND_PRESETS else DEFAULT_SOUND_PRESET
-        cfg.sound_volume = max(MIN_SOUND_VOLUME, min(MAX_SOUND_VOLUME, int(self.sound_volume)))
+        cfg.sound_preset = (
+            self.sound_preset
+            if self.sound_preset in VALID_SOUND_PRESETS
+            else DEFAULT_SOUND_PRESET
+        )
+        cfg.sound_volume = max(
+            MIN_SOUND_VOLUME, min(MAX_SOUND_VOLUME, int(self.sound_volume))
+        )

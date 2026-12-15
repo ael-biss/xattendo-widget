@@ -10,13 +10,13 @@ from xattendo_widget.services.update_service import UpdateInfo
 
 class TestUiLifecycleSmoke(unittest.TestCase):
     def test_gtk_onboarding_update_and_idle_smoke(self):
-        if not os.environ.get('DISPLAY'):
-            self.skipTest('No DISPLAY available')
+        if not os.environ.get("DISPLAY"):
+            self.skipTest("No DISPLAY available")
         from run import AppController
         from xattendo_widget.ui.styles import install_css
 
         install_css()
-        ctrl = AppController(simulate='active')
+        ctrl = AppController(simulate="active")
         try:
             pill = ctrl.pill
             self.assertIsNotNone(pill)
@@ -50,24 +50,31 @@ class TestUiLifecycleSmoke(unittest.TestCase):
                 ctrl.pill.cleanup()
 
         # Forced update simulation smoke test
-        ctrl_upd = AppController(simulate='update')
+        ctrl_upd = AppController(simulate="update")
         try:
             pill = ctrl_upd.pill
             self.assertIsNotNone(pill)
-            sim_info = UpdateInfo(version='9.9.9', download_url='simulate://update', notes='Test notes', mandatory=True)
+            sim_info = UpdateInfo(
+                version="9.9.9",
+                download_url="simulate://update",
+                notes="Test notes",
+                mandatory=True,
+            )
             pill._apply_pending_update(sim_info)
             pill.popup_win.toggle_near(pill, pill.local_snapshot, pill.linked_state)
             self.assertTrue(pill.popup_win.get_visible())
             self.assertTrue(pill.popup_win.is_force_update_active)
-            self.assertEqual(pill.popup_win.stack.get_visible_child_name(), 'update')
+            self.assertEqual(pill.popup_win.stack.get_visible_child_name(), "update")
             self.assertFalse(pill.popup_win.nav_overview_btn.get_sensitive())
             self.assertFalse(pill.popup_win.nav_settings_btn.get_sensitive())
-            pill.popup_win._switch_page('overview')
-            self.assertEqual(pill.popup_win.stack.get_visible_child_name(), 'update')
-            self.assertTrue(pill.pill.get_style_context().has_class('update-required'))
+            pill.popup_win._switch_page("overview")
+            self.assertEqual(pill.popup_win.stack.get_visible_child_name(), "update")
+            self.assertTrue(pill.pill.get_style_context().has_class("update-required"))
 
             # Optional update keeps tabs enabled and shows Overview banner
-            opt_info = UpdateInfo(version='9.9.9', download_url='simulate://update', mandatory=False)
+            opt_info = UpdateInfo(
+                version="9.9.9", download_url="simulate://update", mandatory=False
+            )
             pill._apply_pending_update(opt_info)
             self.assertFalse(pill.popup_win.is_force_update_active)
             self.assertTrue(pill.popup_win.nav_overview_btn.get_sensitive())
@@ -77,14 +84,14 @@ class TestUiLifecycleSmoke(unittest.TestCase):
                 ctrl_upd.pill.cleanup()
 
         # Pre-lock idle flash simulation smoke test (without mutating user's config.json)
-        ctrl_idle = AppController(simulate='idle')
+        ctrl_idle = AppController(simulate="idle")
         try:
             pill = ctrl_idle.pill
             self.assertIsNotNone(pill)
             self.assertTrue(pill._idle_flashing)
-            self.assertTrue(pill.pill.get_style_context().has_class('idle-warning'))
-            self.assertTrue(pill.pill.get_style_context().has_class('idle-flash-on'))
-            self.assertEqual(pill.ring_widget._state, 'alert_bright')
+            self.assertTrue(pill.pill.get_style_context().has_class("idle-warning"))
+            self.assertTrue(pill.pill.get_style_context().has_class("idle-flash-on"))
+            self.assertEqual(pill.ring_widget._state, "alert_bright")
             if pill.config_service.config.idle_overlay_enabled:
                 self.assertTrue(pill.idle_overlay.get_visible())
                 self.assertEqual(
@@ -98,8 +105,8 @@ class TestUiLifecycleSmoke(unittest.TestCase):
                 )
 
             pill._on_idle_flash_step()
-            self.assertFalse(pill.pill.get_style_context().has_class('idle-flash-on'))
-            self.assertEqual(pill.ring_widget._state, 'alert')
+            self.assertFalse(pill.pill.get_style_context().has_class("idle-flash-on"))
+            self.assertEqual(pill.ring_widget._state, "alert")
             if pill.config_service.config.idle_overlay_enabled:
                 self.assertFalse(pill.idle_overlay._phase_on)
 
@@ -117,8 +124,10 @@ class TestUiLifecycleSmoke(unittest.TestCase):
                 pill.config_service.config.idle_flash_enabled = False
                 pill._on_config_changed(pill.config_service.config)
                 self.assertFalse(pill._idle_flashing)
-                self.assertFalse(pill.pill.get_style_context().has_class('idle-warning'))
-                self.assertEqual(pill.ring_widget._state, 'active')
+                self.assertFalse(
+                    pill.pill.get_style_context().has_class("idle-warning")
+                )
+                self.assertEqual(pill.ring_widget._state, "active")
                 self.assertFalse(pill.idle_overlay.get_visible())
 
                 # Re-enable, then verify fullscreen video (_hidden_by_env) still allows overlay when enabled,
@@ -149,19 +158,19 @@ class TestUiLifecycleSmoke(unittest.TestCase):
                 ctrl_idle.pill.cleanup()
 
     def test_schedule_account_sync_preserves_update_and_onboarding_timers(self):
-        if not os.environ.get('DISPLAY'):
-            self.skipTest('No DISPLAY available')
+        if not os.environ.get("DISPLAY"):
+            self.skipTest("No DISPLAY available")
         try:
             from run import AppController
         except ImportError:
-            self.skipTest('PyGObject (gi) not installed')
-        with patch('xattendo_widget.ui.pill.window.is_x11_session', return_value=False):
-            ctrl = AppController(simulate='active')
+            self.skipTest("PyGObject (gi) not installed")
+        with patch("xattendo_widget.ui.pill.window.is_x11_session", return_value=False):
+            ctrl = AppController(simulate="active")
             try:
                 pill = ctrl.pill
                 pill._update_check_source_id = 99991
                 pill._onboarding_timer_id = 99992
-                with patch('gi.repository.GLib.source_remove') as mock_remove:
+                with patch("gi.repository.GLib.source_remove") as mock_remove:
                     pill._schedule_account_sync()
                 removed_ids = [call.args[0] for call in mock_remove.call_args_list]
                 self.assertNotIn(99991, removed_ids)

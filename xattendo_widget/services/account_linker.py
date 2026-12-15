@@ -15,7 +15,11 @@ from urllib.parse import quote, urlparse
 import urllib.request
 
 from xattendo_widget.constants import ATTENDO_PROFILE_URL
-from xattendo_widget.core.calculator import campus_now, campus_today, resolve_period_bounds
+from xattendo_widget.core.calculator import (
+    campus_now,
+    campus_today,
+    resolve_period_bounds,
+)
 from xattendo_widget.models import AttendanceDay, AttendancePeriod, LinkedAccountsState
 from xattendo_widget.services.account_parsers import (
     ParsedAttendoProfile,
@@ -37,38 +41,37 @@ from xattendo_widget.services.browser_cookies import (
     read_intra_cookie_jars,
 )
 
-INTRA_HOST = 'translate.intra.42.fr'
-INTRA_ORIGIN = 'https://profile.intra.42.fr'
+INTRA_HOST = "translate.intra.42.fr"
+INTRA_ORIGIN = "https://profile.intra.42.fr"
 USER_AGENT = (
-    'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 '
-    '(KHTML, like Gecko) Chrome/157.0.0.0 Safari/537.36'
+    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/157.0.0.0 Safari/537.36"
 )
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
-        raise PermissionError('Session redirected to login.')
-
+        raise PermissionError("Session redirected to login.")
 
 
 def _collect_attendo_cookie_headers(manual_token: str, browser_pref: str) -> List[str]:
     headers: List[str] = []
     if manual_token.strip():
-        headers.append(f'student_token={manual_token.strip()}')
-    env_cookie = os.environ.get('ATTENDO_COOKIE', '').strip()
+        headers.append(f"student_token={manual_token.strip()}")
+    env_cookie = os.environ.get("ATTENDO_COOKIE", "").strip()
     if env_cookie and env_cookie not in headers:
         headers.append(env_cookie)
-    env_token = os.environ.get('ATTENDO_TOKEN', '').strip()
+    env_token = os.environ.get("ATTENDO_TOKEN", "").strip()
     if env_token:
-        h = f'student_token={env_token}'
+        h = f"student_token={env_token}"
         if h not in headers:
             headers.append(h)
     for tok in read_embedded_attendo_tokens():
-        h = f'student_token={tok}'
+        h = f"student_token={tok}"
         if h not in headers:
             headers.append(h)
     for tok in read_attendo_tokens(browser_pref):
-        h = f'student_token={tok}'
+        h = f"student_token={tok}"
         if h not in headers:
             headers.append(h)
     return headers
@@ -81,32 +84,37 @@ def _fetch_attendo(
 ) -> Tuple[Optional[ParsedAttendoProfile], Optional[str]]:
     headers = _collect_attendo_cookie_headers(manual_token, browser_pref)
     if not headers:
-        return (None, 'Sign in to 1337 Attendo in your browser.')
-    last_err = 'Sign in to 1337 Attendo.'
+        return (None, "Sign in to 1337 Attendo in your browser.")
+    last_err = "Sign in to 1337 Attendo."
     for cookie_hdr in headers:
         req = urllib.request.Request(
             ATTENDO_PROFILE_URL,
             headers={
-                'Accept': 'text/html,application/xhtml+xml',
-                'Cookie': cookie_hdr,
-                'User-Agent': 'xattendo-widget/1.0',
+                "Accept": "text/html,application/xhtml+xml",
+                "Cookie": cookie_hdr,
+                "User-Agent": "xattendo-widget/1.0",
             },
         )
         try:
             opener = urllib.request.build_opener(_NoRedirect())
             with opener.open(req, timeout=12) as resp:
                 body = resp.read(8 * 1024 * 1024 + 1)
-            return (parse_attendo_profile_html(body.decode('utf-8', errors='replace'), today_iso=today_iso), None)
+            return (
+                parse_attendo_profile_html(
+                    body.decode("utf-8", errors="replace"), today_iso=today_iso
+                ),
+                None,
+            )
         except PermissionError:
-            last_err = 'Attendo session expired.'
+            last_err = "Attendo session expired."
             continue
         except urllib.error.HTTPError as exc:
             if exc.code in (401, 403):
-                last_err = 'Attendo rejected session.'
+                last_err = "Attendo rejected session."
                 continue
-            return (None, f'Attendo HTTP {exc.code}')
+            return (None, f"Attendo HTTP {exc.code}")
         except (urllib.error.URLError, OSError):
-            return (None, 'Attendo unreachable')
+            return (None, "Attendo unreachable")
         except ValueError as exc:
             return (None, str(exc))
     return (None, last_err)
@@ -119,29 +127,31 @@ def _fetch_intra(
 ) -> Tuple[Optional[Dict[str, float]], Optional[str]]:
     url = f'https://{INTRA_HOST}/users/{quote(login, safe="")}/locations_stats.json'
     common_headers = {
-        'Accept': '*/*',
-        'Origin': INTRA_ORIGIN,
-        'Referer': f'{INTRA_ORIGIN}/',
-        'User-Agent': USER_AGENT,
+        "Accept": "*/*",
+        "Origin": INTRA_ORIGIN,
+        "Referer": f"{INTRA_ORIGIN}/",
+        "User-Agent": USER_AGENT,
     }
     last_err: Optional[str] = None
 
     if manual_cookie.strip():
-        req = urllib.request.Request(url, headers={**common_headers, 'Cookie': manual_cookie.strip()})
+        req = urllib.request.Request(
+            url, headers={**common_headers, "Cookie": manual_cookie.strip()}
+        )
         try:
             opener = urllib.request.build_opener(_NoRedirect())
             with opener.open(req, timeout=10) as resp:
                 payload = json.loads(resp.read(2 * 1024 * 1024 + 1))
             return (parse_intra_locations_json(payload), None)
         except PermissionError:
-            last_err = '42 Intra session expired.'
+            last_err = "42 Intra session expired."
         except urllib.error.HTTPError as exc:
             if exc.code in (401, 403):
-                last_err = '42 Intra session expired.'
+                last_err = "42 Intra session expired."
             else:
-                last_err = f'42 Intra HTTP {exc.code}'
+                last_err = f"42 Intra HTTP {exc.code}"
         except (urllib.error.URLError, OSError):
-            last_err = '42 Intra unreachable'
+            last_err = "42 Intra unreachable"
         except (json.JSONDecodeError, ValueError):
             pass
 
@@ -151,30 +161,32 @@ def _fetch_intra(
         jars.append(embedded_jar)
     jars.extend(read_intra_cookie_jars(browser_pref))
     if not jars:
-        return (None, last_err or 'Sign in to 42 Intra in your browser.')
+        return (None, last_err or "Sign in to 42 Intra in your browser.")
 
     for jar in jars:
         req = urllib.request.Request(url, headers=common_headers)
         try:
-            opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar), _NoRedirect())
+            opener = urllib.request.build_opener(
+                urllib.request.HTTPCookieProcessor(jar), _NoRedirect()
+            )
             with opener.open(req, timeout=10) as resp:
                 payload = json.loads(resp.read(2 * 1024 * 1024 + 1))
             return (parse_intra_locations_json(payload), None)
         except PermissionError:
-            last_err = '42 Intra session expired.'
+            last_err = "42 Intra session expired."
             continue
         except urllib.error.HTTPError as exc:
             if exc.code in (401, 403):
-                last_err = '42 Intra session expired.'
+                last_err = "42 Intra session expired."
                 continue
-            return (None, f'42 Intra HTTP {exc.code}')
+            return (None, f"42 Intra HTTP {exc.code}")
         except (urllib.error.URLError, OSError):
-            last_err = '42 Intra unreachable'
+            last_err = "42 Intra unreachable"
             continue
         except (json.JSONDecodeError, ValueError):
             continue
 
-    return (None, last_err or 'Sign in to 42 Intra in your browser.')
+    return (None, last_err or "Sign in to 42 Intra in your browser.")
 
 
 class AccountLinker:
@@ -182,31 +194,33 @@ class AccountLinker:
 
     def sync_sync(
         self,
-        browser_pref: str = 'auto',
-        intra_login: str = '',
-        attendo_token: str = '',
-        intra_cookie: str = '',
+        browser_pref: str = "auto",
+        intra_login: str = "",
+        attendo_token: str = "",
+        intra_cookie: str = "",
         period_start_weekday: Optional[int] = None,
-        cached_period_start: str = '',
-        cached_period_end: str = '',
+        cached_period_start: str = "",
+        cached_period_end: str = "",
     ) -> LinkedAccountsState:
         now_dt = campus_now()
         today = now_dt.date()
         today_iso = today.isoformat()
         yest_iso = (today - datetime.timedelta(days=1)).isoformat()
 
-        profile, attendo_err = _fetch_attendo(attendo_token, browser_pref, today_iso=today_iso)
+        profile, attendo_err = _fetch_attendo(
+            attendo_token, browser_pref, today_iso=today_iso
+        )
         login = (
             intra_login.strip()
-            or (profile.login if profile else '')
-            or os.environ.get('INTRA_LOGIN', '').strip()
+            or (profile.login if profile else "")
+            or os.environ.get("INTRA_LOGIN", "").strip()
             or getpass.getuser()
         )
 
         attendo_live_sec: Optional[float] = None
         attendo_rec_today: Optional[float] = None
         if profile:
-            m = re.fullmatch(r'(\d+):([0-5]\d)', profile.live_estimate or '')
+            m = re.fullmatch(r"(\d+):([0-5]\d)", profile.live_estimate or "")
             if m:
                 attendo_live_sec = int(m.group(1)) * 3600.0 + int(m.group(2)) * 60.0
             if profile.today_hours is not None:
@@ -241,15 +255,18 @@ class AccountLinker:
             m_start = today.replace(day=1)
 
             intra_period = sum(
-                sec for d_str, sec in daily_map.items()
+                sec
+                for d_str, sec in daily_map.items()
                 if p_start.isoformat() <= d_str <= p_end_upper
             )
             intra_week = sum(
-                sec for d_str, sec in daily_map.items()
+                sec
+                for d_str, sec in daily_map.items()
                 if w_start.isoformat() <= d_str <= today_iso
             )
             intra_month = sum(
-                sec for d_str, sec in daily_map.items()
+                sec
+                for d_str, sec in daily_map.items()
                 if m_start.isoformat() <= d_str <= today_iso
             )
 
@@ -281,8 +298,8 @@ class AccountLinker:
         intra_cookie: str,
         on_result: Callable[[LinkedAccountsState], None],
         period_start_weekday: Optional[int] = None,
-        cached_period_start: str = '',
-        cached_period_end: str = '',
+        cached_period_start: str = "",
+        cached_period_end: str = "",
     ) -> None:
         def worker() -> None:
             try:

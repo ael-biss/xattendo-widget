@@ -24,46 +24,46 @@ BUTTON3_MASK = 1 << 10
 
 class XIEventMask(ctypes.Structure):
     _fields_ = [
-        ('deviceid', ctypes.c_int),
-        ('mask_len', ctypes.c_int),
-        ('mask', ctypes.POINTER(ctypes.c_ubyte)),
+        ("deviceid", ctypes.c_int),
+        ("mask_len", ctypes.c_int),
+        ("mask", ctypes.POINTER(ctypes.c_ubyte)),
     ]
 
 
 class XGenericEventCookie(ctypes.Structure):
     _fields_ = [
-        ('type', ctypes.c_int),
-        ('serial', ctypes.c_ulong),
-        ('send_event', ctypes.c_int),
-        ('display', ctypes.c_void_p),
-        ('extension', ctypes.c_int),
-        ('evtype', ctypes.c_int),
-        ('cookie', ctypes.c_uint),
-        ('data', ctypes.c_void_p),
+        ("type", ctypes.c_int),
+        ("serial", ctypes.c_ulong),
+        ("send_event", ctypes.c_int),
+        ("display", ctypes.c_void_p),
+        ("extension", ctypes.c_int),
+        ("evtype", ctypes.c_int),
+        ("cookie", ctypes.c_uint),
+        ("data", ctypes.c_void_p),
     ]
 
 
 class XEvent(ctypes.Union):
     _fields_ = [
-        ('type', ctypes.c_int),
-        ('xcookie', XGenericEventCookie),
-        ('pad', ctypes.c_long * 24),
+        ("type", ctypes.c_int),
+        ("xcookie", XGenericEventCookie),
+        ("pad", ctypes.c_long * 24),
     ]
 
 
 class XIRawEvent(ctypes.Structure):
     _fields_ = [
-        ('type', ctypes.c_int),
-        ('serial', ctypes.c_ulong),
-        ('send_event', ctypes.c_int),
-        ('display', ctypes.c_void_p),
-        ('extension', ctypes.c_int),
-        ('evtype', ctypes.c_int),
-        ('time', ctypes.c_ulong),
-        ('deviceid', ctypes.c_int),
-        ('sourceid', ctypes.c_int),
-        ('detail', ctypes.c_int),
-        ('flags', ctypes.c_int),
+        ("type", ctypes.c_int),
+        ("serial", ctypes.c_ulong),
+        ("send_event", ctypes.c_int),
+        ("display", ctypes.c_void_p),
+        ("extension", ctypes.c_int),
+        ("evtype", ctypes.c_int),
+        ("time", ctypes.c_ulong),
+        ("deviceid", ctypes.c_int),
+        ("sourceid", ctypes.c_int),
+        ("detail", ctypes.c_int),
+        ("flags", ctypes.c_int),
     ]
 
 
@@ -79,10 +79,10 @@ _IGNORE_ERROR_CB = XErrorHandlerFunc(_ignore_x11_error)
 
 def is_x11_session() -> bool:
     """Return True if running under an X11 display session."""
-    session = (os.environ.get('XDG_SESSION_TYPE') or '').lower()
-    if session == 'wayland':
+    session = (os.environ.get("XDG_SESSION_TYPE") or "").lower()
+    if session == "wayland":
         return False
-    return bool(os.environ.get('DISPLAY'))
+    return bool(os.environ.get("DISPLAY"))
 
 
 def set_xi_mask(mask_buf, event_id: int) -> None:
@@ -91,8 +91,8 @@ def set_xi_mask(mask_buf, event_id: int) -> None:
 
 
 def _load_x11_libs() -> Tuple[Optional[ctypes.CDLL], Optional[ctypes.CDLL]]:
-    x11_name = ctypes.util.find_library('X11') or 'libX11.so.6'
-    xi_name = ctypes.util.find_library('Xi') or 'libXi.so.6'
+    x11_name = ctypes.util.find_library("X11") or "libX11.so.6"
+    xi_name = ctypes.util.find_library("Xi") or "libXi.so.6"
     try:
         libx11 = ctypes.CDLL(x11_name)
         libxi = ctypes.CDLL(xi_name)
@@ -132,10 +132,16 @@ def _load_x11_libs() -> Tuple[Optional[ctypes.CDLL], Optional[ctypes.CDLL]]:
     libx11.XNextEvent.argtypes = [ctypes.c_void_p, ctypes.POINTER(XEvent)]
     libx11.XNextEvent.restype = ctypes.c_int
 
-    libx11.XGetEventData.argtypes = [ctypes.c_void_p, ctypes.POINTER(XGenericEventCookie)]
+    libx11.XGetEventData.argtypes = [
+        ctypes.c_void_p,
+        ctypes.POINTER(XGenericEventCookie),
+    ]
     libx11.XGetEventData.restype = ctypes.c_int
 
-    libx11.XFreeEventData.argtypes = [ctypes.c_void_p, ctypes.POINTER(XGenericEventCookie)]
+    libx11.XFreeEventData.argtypes = [
+        ctypes.c_void_p,
+        ctypes.POINTER(XGenericEventCookie),
+    ]
     libx11.XFreeEventData.restype = None
 
     libx11.XQueryPointer.argtypes = [

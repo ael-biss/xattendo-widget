@@ -12,5 +12,5 @@ class TestLineLimits(unittest.TestCase):
         self.assertEqual(
             violations,
             [],
-            f'Files exceeding 400 physical lines: {violations}',
+            f"Files exceeding 400 physical lines: {violations}",
         )

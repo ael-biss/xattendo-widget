@@ -28,7 +28,7 @@ class ConfigService:
     def save(self, notify: bool = True) -> None:
         try:
             os.makedirs(CONFIG_DIR, mode=0o700, exist_ok=True)
-            with open(CONFIG_FILE, 'w', encoding='utf-8') as f:
+            with open(CONFIG_FILE, "w", encoding="utf-8") as f:
                 json.dump(self._config.to_dict(), f, indent=2, ensure_ascii=False)
             os.chmod(CONFIG_FILE, 0o600)
         except Exception:
@@ -44,7 +44,7 @@ class ConfigService:
     def _load_from_disk(self) -> UserConfig:
         if os.path.exists(CONFIG_FILE):
             try:
-                with open(CONFIG_FILE, 'r', encoding='utf-8') as f:
+                with open(CONFIG_FILE, "r", encoding="utf-8") as f:
                     parsed = json.load(f)
                 if isinstance(parsed, dict):
                     return UserConfig.from_dict(parsed)

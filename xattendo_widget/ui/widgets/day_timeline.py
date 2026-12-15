@@ -5,8 +5,9 @@ from typing import List, Optional, Tuple
 
 import cairo
 import gi
-gi.require_version('Gtk', '3.0')
-gi.require_version('Gdk', '3.0')
+
+gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
 from gi.repository import Gdk, Gtk
 
 from xattendo_widget.core.calculator import campus_now, campus_zone
@@ -24,7 +25,7 @@ class DayTimeline(Gtk.DrawingArea):
         self._now_ts: float = 0.0
         self._eta_ts: Optional[float] = None
         self.set_size_request(-1, 40)
-        self.connect('draw', self._on_draw)
+        self.connect("draw", self._on_draw)
 
     def set_timeline(
         self,
@@ -75,7 +76,10 @@ class DayTimeline(Gtk.DrawingArea):
             ctx.fill()
 
         # Subtle emerald 'ETA' goal marker (#3D9268)
-        if self._eta_ts is not None and self._win_start <= self._eta_ts <= self._win_end:
+        if (
+            self._eta_ts is not None
+            and self._win_start <= self._eta_ts <= self._win_end
+        ):
             ex = ((self._eta_ts - self._win_start) / span) * w
             ex = max(2.0, min(w - 2.0, ex))
             ctx.save()
@@ -88,14 +92,18 @@ class DayTimeline(Gtk.DrawingArea):
 
         # Time tick labels (#9AA9C0)
         zone = campus_zone()
-        ctx.select_font_face('JetBrains Mono', cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
+        ctx.select_font_face(
+            "JetBrains Mono", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL
+        )
         ctx.set_font_size(10.0)
         ctx.set_source_rgb(0.604, 0.663, 0.753)
 
         for idx in range(4):
             frac = idx / 3.0
             tick_ts = self._win_start + frac * span
-            label = campus_now(datetime.datetime.fromtimestamp(tick_ts, zone)).strftime('%H:%M')
+            label = campus_now(datetime.datetime.fromtimestamp(tick_ts, zone)).strftime(
+                "%H:%M"
+            )
             ext = ctx.text_extents(label)
             if idx == 0:
                 tx = 0.0

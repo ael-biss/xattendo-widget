@@ -6,7 +6,8 @@ import signal
 from typing import Optional
 
 import gi
-gi.require_version('Gtk', '3.0')
+
+gi.require_version("Gtk", "3.0")
 from gi.repository import Gtk
 
 from xattendo_widget.services.account_linker import AccountLinker
@@ -20,12 +21,14 @@ from xattendo_widget.ui.styles import install_css
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description='Standalone 42 Logtime & Attendo Desktop Widget')
+    parser = argparse.ArgumentParser(
+        description="Standalone 42 Logtime & Attendo Desktop Widget"
+    )
     parser.add_argument(
-        '--simulate',
-        choices=['active', 'locked', 'done', 'unlinked', 'update', 'idle'],
+        "--simulate",
+        choices=["active", "locked", "done", "unlinked", "update", "idle"],
         default=None,
-        help='Run a live visual simulation for active, locked, period done (green), unlinked, update, or pre-lock idle flash state',
+        help="Run a live visual simulation for active, locked, period done (green), unlinked, update, or pre-lock idle flash state",
     )
     return parser.parse_args()
 
@@ -36,7 +39,7 @@ class AppController:
         if not self.simulate:
             ensure_desktop_entry()
         self.config_service = ConfigService()
-        if self.simulate == 'idle':
+        if self.simulate == "idle":
             self.config_service.config.idle_flash_enabled = True
         self.session_tracker = SessionTracker()
         self.account_linker = AccountLinker()
@@ -92,5 +95,5 @@ def main() -> None:
             controller.pill.cleanup()
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     main()

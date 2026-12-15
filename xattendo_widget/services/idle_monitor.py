@@ -9,8 +9,9 @@ from xattendo_widget.services.x11_topbar import is_x11_session
 
 try:
     import gi
-    gi.require_version('Gio', '2.0')
-    gi.require_version('GLib', '2.0')
+
+    gi.require_version("Gio", "2.0")
+    gi.require_version("GLib", "2.0")
     from gi.repository import Gio, GLib
 except (ImportError, ValueError):
     Gio = None
@@ -21,19 +22,19 @@ class XScreenSaverInfo(ctypes.Structure):
     """Matches XScreenSaverInfo in <X11/extensions/scrnsaver.h>."""
 
     _fields_ = [
-        ('window', ctypes.c_ulong),
-        ('state', ctypes.c_int),
-        ('kind', ctypes.c_int),
-        ('til_or_since', ctypes.c_ulong),
-        ('idle', ctypes.c_ulong),
-        ('event_mask', ctypes.c_ulong),
+        ("window", ctypes.c_ulong),
+        ("state", ctypes.c_int),
+        ("kind", ctypes.c_int),
+        ("til_or_since", ctypes.c_ulong),
+        ("idle", ctypes.c_ulong),
+        ("event_mask", ctypes.c_ulong),
     ]
 
 
 def _load_xss_libs() -> Tuple[Optional[ctypes.CDLL], Optional[ctypes.CDLL]]:
     """Load libX11 and libXss with ctypes signatures for idle querying."""
-    x11_name = ctypes.util.find_library('X11') or 'libX11.so.6'
-    xss_name = ctypes.util.find_library('Xss') or 'libXss.so.1'
+    x11_name = ctypes.util.find_library("X11") or "libX11.so.6"
+    xss_name = ctypes.util.find_library("Xss") or "libXss.so.1"
     try:
         libx11 = ctypes.CDLL(x11_name)
         libxss = ctypes.CDLL(xss_name)
@@ -108,7 +109,9 @@ class IdleMonitor:
 
         ev_base = ctypes.c_int(0)
         err_base = ctypes.c_int(0)
-        if not libxss.XScreenSaverQueryExtension(dpy, ctypes.byref(ev_base), ctypes.byref(err_base)):
+        if not libxss.XScreenSaverQueryExtension(
+            dpy, ctypes.byref(ev_base), ctypes.byref(err_base)
+        ):
             libx11.XCloseDisplay(dpy)
             self._xss_unavailable = True
             return False
@@ -130,7 +133,9 @@ class IdleMonitor:
         if not self._ensure_xss():
             return None
         try:
-            ok = self._libxss.XScreenSaverQueryInfo(self._dpy, self._root, self._xss_info)
+            ok = self._libxss.XScreenSaverQueryInfo(
+                self._dpy, self._root, self._xss_info
+            )
             if not ok:
                 return None
             return max(0.0, float(self._xss_info.contents.idle) / 1000.0)
@@ -144,12 +149,12 @@ class IdleMonitor:
             if self._dbus is None:
                 self._dbus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
             res = self._dbus.call_sync(
-                'org.gnome.Mutter.IdleMonitor',
-                '/org/gnome/Mutter/IdleMonitor/Core',
-                'org.gnome.Mutter.IdleMonitor',
-                'GetIdletime',
+                "org.gnome.Mutter.IdleMonitor",
+                "/org/gnome/Mutter/IdleMonitor/Core",
+                "org.gnome.Mutter.IdleMonitor",
+                "GetIdletime",
                 None,
-                GLib.VariantType('(t)'),
+                GLib.VariantType("(t)"),
                 Gio.DBusCallFlags.NONE,
                 200,
                 None,
@@ -167,7 +172,11 @@ class IdleMonitor:
         if sys_idle is None:
             sys_idle = self._query_mutter_idle_seconds()
 
-        event_idle = max(0.0, ts - self._last_activity_mono) if self._last_activity_mono is not None else None
+        event_idle = (
+            max(0.0, ts - self._last_activity_mono)
+            if self._last_activity_mono is not None
+            else None
+        )
         if sys_idle is not None and event_idle is not None:
             return min(sys_idle, event_idle)
         return sys_idle if sys_idle is not None else event_idle

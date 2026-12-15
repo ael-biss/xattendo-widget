@@ -2,4 +2,4 @@
 
 from xattendo_widget.ui.pill.window import PillWindow
 
-__all__ = ['PillWindow']
+__all__ = ["PillWindow"]

@@ -4,8 +4,9 @@ from typing import Callable, Optional, Tuple
 
 import cairo
 import gi
-gi.require_version('Gtk', '3.0')
-gi.require_version('Gdk', '3.0')
+
+gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
 from gi.repository import Gdk, Gtk
 
 from xattendo_widget.constants import (
@@ -48,10 +49,10 @@ class OverlaySizePreview(Gtk.DrawingArea):
             | Gdk.EventMask.BUTTON_RELEASE_MASK
             | Gdk.EventMask.POINTER_MOTION_MASK
         )
-        self.connect('draw', self._on_draw)
-        self.connect('button-press-event', self._on_button_press)
-        self.connect('motion-notify-event', self._on_motion)
-        self.connect('button-release-event', self._on_button_release)
+        self.connect("draw", self._on_draw)
+        self.connect("button-press-event", self._on_button_press)
+        self.connect("motion-notify-event", self._on_motion)
+        self.connect("button-release-event", self._on_button_release)
 
     def set_preview(
         self,
@@ -63,21 +64,35 @@ class OverlaySizePreview(Gtk.DrawingArea):
     ) -> None:
         self._color_hex = normalize_hex_color(color_hex, DEFAULT_IDLE_OVERLAY_COLOR)
         self._rgb = parse_hex_color(self._color_hex)
-        self._opacity = max(MIN_IDLE_OVERLAY_OPACITY, min(MAX_IDLE_OVERLAY_OPACITY, float(opacity)))
-        self._size_pct = max(MIN_IDLE_OVERLAY_SIZE_PCT, min(MAX_IDLE_OVERLAY_SIZE_PCT, int(size_pct)))
+        self._opacity = max(
+            MIN_IDLE_OVERLAY_OPACITY, min(MAX_IDLE_OVERLAY_OPACITY, float(opacity))
+        )
+        self._size_pct = max(
+            MIN_IDLE_OVERLAY_SIZE_PCT, min(MAX_IDLE_OVERLAY_SIZE_PCT, int(size_pct))
+        )
         if pos_x is not None:
             self._pos_x = max(0.0, min(1.0, float(pos_x)))
         if pos_y is not None:
             self._pos_y = max(0.0, min(1.0, float(pos_y)))
         self.queue_draw()
 
-    def _box_metrics(self, w: float, h: float) -> Tuple[float, float, float, float, float]:
+    def _box_metrics(
+        self, w: float, h: float
+    ) -> Tuple[float, float, float, float, float]:
         pad = 6.0
         inner_w = max(8.0, w - 2.0 * pad)
         inner_h = max(8.0, h - 2.0 * pad)
         frac = self._size_pct / 100.0
-        ow = inner_w if self._size_pct >= MAX_IDLE_OVERLAY_SIZE_PCT else max(10.0, inner_w * frac)
-        oh = inner_h if self._size_pct >= MAX_IDLE_OVERLAY_SIZE_PCT else max(8.0, inner_h * frac)
+        ow = (
+            inner_w
+            if self._size_pct >= MAX_IDLE_OVERLAY_SIZE_PCT
+            else max(10.0, inner_w * frac)
+        )
+        oh = (
+            inner_h
+            if self._size_pct >= MAX_IDLE_OVERLAY_SIZE_PCT
+            else max(8.0, inner_h * frac)
+        )
         return (pad, inner_w, inner_h, ow, oh)
 
     def _update_pos_from_pointer(self, ex: float, ey: float) -> None:

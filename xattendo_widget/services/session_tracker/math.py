@@ -13,8 +13,7 @@ def merge_session_intervals(
 ) -> List[List[Optional[float]]]:
     """Merge lock intervals belonging to this session without losing history."""
     merged: List[List[Optional[float]]] = [
-        [float(iv[0]), (float(iv[1]) if iv[1] is not None else None)]
-        for iv in existing
+        [float(iv[0]), (float(iv[1]) if iv[1] is not None else None)] for iv in existing
     ]
 
     for s, e in incoming:
@@ -85,11 +84,11 @@ def compute_window_totals(
     count = 0
 
     for key, rec in sessions.items():
-        s_start = float(rec['start_ts'])
-        if key == current_key and not rec.get('closed'):
+        s_start = float(rec["start_ts"])
+        if key == current_key and not rec.get("closed"):
             s_end = now_ts
         else:
-            s_end = float(rec.get('end_ts') or rec.get('last_seen') or s_start)
+            s_end = float(rec.get("end_ts") or rec.get("last_seen") or s_start)
 
         a = max(s_start, win_start)
         b = min(s_end, win_end)
@@ -98,16 +97,16 @@ def compute_window_totals(
 
         count += 1
         gross = b - a
-        locked, _, _ = normalize_and_sum_locks(rec.get('intervals', []), a, b, s_end)
+        locked, _, _ = normalize_and_sum_locks(rec.get("intervals", []), a, b, s_end)
         total_gross += gross
         total_locked += min(locked, gross)
 
     base_sec = 0.0
     if baselines:
         for entry in baselines.values():
-            b_ts = float(entry.get('ts', 0.0))
+            b_ts = float(entry.get("ts", 0.0))
             if win_start <= b_ts <= win_end:
-                base_sec += float(entry.get('net_sec', 0.0))
+                base_sec += float(entry.get("net_sec", 0.0))
 
     total_net = max(0.0, total_gross - total_locked) + base_sec
     return WindowTotals(
@@ -118,27 +117,31 @@ def compute_window_totals(
     )
 
 
-def compute_session_stats(rec: Dict[str, Any], is_current: bool, now_ts: float) -> SessionRecord:
-    start_ts = float(rec['start_ts'])
+def compute_session_stats(
+    rec: Dict[str, Any], is_current: bool, now_ts: float
+) -> SessionRecord:
+    start_ts = float(rec["start_ts"])
     end_ts = (
         now_ts
-        if (is_current and not rec.get('closed'))
-        else float(rec.get('end_ts') or rec.get('last_seen') or start_ts)
+        if (is_current and not rec.get("closed"))
+        else float(rec.get("end_ts") or rec.get("last_seen") or start_ts)
     )
     gross = max(0.0, end_ts - start_ts)
-    locked, lock_count, _ = normalize_and_sum_locks(rec.get('intervals', []), start_ts, end_ts, end_ts)
+    locked, lock_count, _ = normalize_and_sum_locks(
+        rec.get("intervals", []), start_ts, end_ts, end_ts
+    )
     locked = min(locked, gross)
     net = max(0.0, gross - locked)
     return SessionRecord(
-        host=str(rec.get('host', '')),
-        session_id=str(rec.get('session_id', '')),
+        host=str(rec.get("host", "")),
+        session_id=str(rec.get("session_id", "")),
         start_ts=start_ts,
         end_ts=end_ts,
-        live=bool(is_current and not rec.get('closed')),
-        locked_now=bool(is_current and rec.get('locked') and not rec.get('closed')),
+        live=bool(is_current and not rec.get("closed")),
+        locked_now=bool(is_current and rec.get("locked") and not rec.get("closed")),
         gross_sec=gross,
         locked_sec=locked,
         net_sec=net,
         lock_count=lock_count,
-        intervals=list(rec.get('intervals', [])),
+        intervals=list(rec.get("intervals", [])),
     )

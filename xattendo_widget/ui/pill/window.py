@@ -7,8 +7,9 @@ import time
 from typing import Callable, Optional, Set, Tuple
 
 import gi
-gi.require_version('Gtk', '3.0')
-gi.require_version('Gdk', '3.0')
+
+gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
 from gi.repository import Gdk, GLib, Gtk
 
 from xattendo_widget.constants import (
@@ -19,7 +20,12 @@ from xattendo_widget.constants import (
 )
 from xattendo_widget.core.calculator import build_simulated_local_and_linked
 from xattendo_widget.i18n import is_rtl
-from xattendo_widget.models import DailyTargetProgress, LinkedAccountsState, LocalTrackerSnapshot, UserConfig
+from xattendo_widget.models import (
+    DailyTargetProgress,
+    LinkedAccountsState,
+    LocalTrackerSnapshot,
+    UserConfig,
+)
 from xattendo_widget.services.account_linker import AccountLinker
 from xattendo_widget.services.config_service import ConfigService
 from xattendo_widget.services.desktop_entry import ensure_desktop_entry
@@ -29,7 +35,12 @@ from xattendo_widget.services.sound_service import SoundService
 from xattendo_widget.services.system_service import SystemService
 from xattendo_widget.services.update_service import UpdateInfo, UpdateService
 from xattendo_widget.services.x11_topbar import X11TopBarInputMonitor, is_x11_session
-from xattendo_widget.ui.pill.chrome import build_pill_ui_and_windows, init_pill_state, on_pill_config_changed, update_pill_env_visibility
+from xattendo_widget.ui.pill.chrome import (
+    build_pill_ui_and_windows,
+    init_pill_state,
+    on_pill_config_changed,
+    update_pill_env_visibility,
+)
 from xattendo_widget.ui.pill.idle_coordinator import IdleFlashCoordinator
 from xattendo_widget.ui.pill.positioning import PillPositionController
 from xattendo_widget.ui.pill.runtime import resolve_local_for_ui, run_pill_tick
@@ -53,8 +64,12 @@ class PillWindow(Gtk.Window):
         idle_monitor: Optional[IdleMonitor] = None,
         sound_service: Optional[SoundService] = None,
     ) -> None:
-        self._top_bar_mode = bool(config_service.config.top_bar_mode) and is_x11_session()
-        win_type = Gtk.WindowType.POPUP if self._top_bar_mode else Gtk.WindowType.TOPLEVEL
+        self._top_bar_mode = (
+            bool(config_service.config.top_bar_mode) and is_x11_session()
+        )
+        win_type = (
+            Gtk.WindowType.POPUP if self._top_bar_mode else Gtk.WindowType.TOPLEVEL
+        )
         super().__init__(type=win_type)
         self.positioner = PillPositionController(self)
         self.idle_coordinator = IdleFlashCoordinator(self)
@@ -95,7 +110,9 @@ class PillWindow(Gtk.Window):
         GLib.idle_add(self._apply_initial_position)
 
         if self.simulate:
-            self.local_snapshot, self.linked_state = build_simulated_local_and_linked(self.simulate)
+            self.local_snapshot, self.linked_state = build_simulated_local_and_linked(
+                self.simulate
+            )
         else:
             self.local_snapshot = self.session_tracker.poll(
                 closing=False,
@@ -117,17 +134,19 @@ class PillWindow(Gtk.Window):
                 self._on_periodic_update_check,
             )
             self.update_service.start_push_listener(self._on_startup_update_check)
-        elif self.simulate == 'update':
+        elif self.simulate == "update":
             sim_info = UpdateInfo(
-                version='9.9.9',
-                download_url='simulate://update',
-                notes='• Universal browser login\n• Crisp vector icons\n• Daily goal finish ETA',
+                version="9.9.9",
+                download_url="simulate://update",
+                notes="• Universal browser login\n• Crisp vector icons\n• Daily goal finish ETA",
                 mandatory=True,
             )
             GLib.idle_add(self._apply_pending_update, sim_info)
 
         if not self.simulate and not self.config_service.config.onboarding_completed:
-            self._onboarding_timer_id = GLib.timeout_add(500, self._maybe_show_onboarding)
+            self._onboarding_timer_id = GLib.timeout_add(
+                500, self._maybe_show_onboarding
+            )
 
     def _maybe_show_onboarding(self) -> bool:
         self._onboarding_timer_id = None
@@ -170,16 +189,18 @@ class PillWindow(Gtk.Window):
         self.history_win.destroy()
         self.destroy()
 
-    def _on_web_credentials_captured(self, _attendo_token: str, _intra_cookie: str) -> None:
+    def _on_web_credentials_captured(
+        self, _attendo_token: str, _intra_cookie: str
+    ) -> None:
         self.settings_win.sync_captured_credentials()
         self.sync_accounts(force=True)
 
     def clear_cookies_and_sync(self) -> None:
         cfg = self.config_service.config
-        cfg.attendo_token = ''
-        cfg.intra_cookie = ''
-        cfg.cached_period_start = ''
-        cfg.cached_period_end = ''
+        cfg.attendo_token = ""
+        cfg.intra_cookie = ""
+        cfg.cached_period_start = ""
+        cfg.cached_period_end = ""
         self.config_service.save(notify=False)
         self.settings_win.sync_captured_credentials()
         self.web_login_win.clear_cookies(on_done=lambda: self.sync_accounts(force=True))
@@ -196,7 +217,9 @@ class PillWindow(Gtk.Window):
     def sync_accounts(self, force: bool = False) -> None:
         self.scheduler.sync_accounts(force=force)
 
-    def _on_accounts_synced(self, state: LinkedAccountsState, gen: Optional[int] = None) -> bool:
+    def _on_accounts_synced(
+        self, state: LinkedAccountsState, gen: Optional[int] = None
+    ) -> bool:
         return self.scheduler.on_accounts_synced(state, gen)
 
     def _handle_top_bar_mode_changed(self, enabled: bool) -> bool:
@@ -321,7 +344,9 @@ class PillWindow(Gtk.Window):
     # --- Live 1-Second Interpolation & Tick ---
 
     def _current_local_for_ui(self) -> Optional[LocalTrackerSnapshot]:
-        return resolve_local_for_ui(self.local_snapshot, self._last_poll_mono, self.simulate)
+        return resolve_local_for_ui(
+            self.local_snapshot, self._last_poll_mono, self.simulate
+        )
 
     def _check_notifications(
         self,
@@ -339,7 +364,9 @@ class PillWindow(Gtk.Window):
             target_h,
             p_start,
             self._daily_done_at_str,
-            lambda title, body, enabled: self.system_service.notify(title, body, enabled=enabled),
+            lambda title, body, enabled: self.system_service.notify(
+                title, body, enabled=enabled
+            ),
         )
 
     # --- Pre-Lock Idle Flash ---
@@ -360,7 +387,9 @@ class PillWindow(Gtk.Window):
         pos_x: float = DEFAULT_IDLE_OVERLAY_POS_X,
         pos_y: float = DEFAULT_IDLE_OVERLAY_POS_Y,
     ) -> None:
-        self.idle_coordinator.preview_overlay(color_hex, opacity, size_pct=size_pct, pos_x=pos_x, pos_y=pos_y)
+        self.idle_coordinator.preview_overlay(
+            color_hex, opacity, size_pct=size_pct, pos_x=pos_x, pos_y=pos_y
+        )
 
     def _idle_flash_threshold_seconds(self) -> float:
         return self.idle_coordinator.threshold_seconds()

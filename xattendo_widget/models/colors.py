@@ -5,7 +5,7 @@ from typing import Tuple
 
 from xattendo_widget.constants import DEFAULT_IDLE_OVERLAY_COLOR
 
-_HEX_COLOR_RE = re.compile(r'^#[0-9a-fA-F]{6}$')
+_HEX_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
 
 
 def normalize_hex_color(raw: object, default: str = DEFAULT_IDLE_OVERLAY_COLOR) -> str:

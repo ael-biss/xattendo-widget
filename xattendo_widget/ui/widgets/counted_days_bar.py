@@ -4,8 +4,9 @@ from typing import Iterable, List, Optional, Set, Tuple
 
 import cairo
 import gi
-gi.require_version('Gtk', '3.0')
-gi.require_version('Gdk', '3.0')
+
+gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
 from gi.repository import Gdk, Gtk
 
 from xattendo_widget.ui.widgets.cairo_utils import _rounded_rect
@@ -24,7 +25,7 @@ class CountedDaysBar(Gtk.DrawingArea):
         self._show_labels: bool = bool(show_labels)
         self._day_labels: Optional[List[str]] = None
         self.set_size_request(-1, 24)
-        self.connect('draw', self._on_draw)
+        self.connect("draw", self._on_draw)
 
     def set_show_labels(self, show: bool) -> None:
         val = bool(show)
@@ -67,14 +68,16 @@ class CountedDaysBar(Gtk.DrawingArea):
         seg_w = max(4.0, (w - gap * (self._total - 1)) / self._total)
         cur_idx = (self._current_day - 1) if self._current_day is not None else -1
 
-        ctx.select_font_face('JetBrains Mono', cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
+        ctx.select_font_face(
+            "JetBrains Mono", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD
+        )
         ctx.set_font_size(9.0)
 
         for i in range(self._total):
             x = i * (seg_w + gap)
-            is_cur = (i == cur_idx)
-            is_counted = (i < self._counted)
-            is_skipped = (i in self._skipped_indices)
+            is_cur = i == cur_idx
+            is_counted = i < self._counted
+            is_skipped = i in self._skipped_indices
 
             if is_cur:
                 if is_skipped and not self._today_done:
@@ -93,7 +96,9 @@ class CountedDaysBar(Gtk.DrawingArea):
                     ctx.fill()
                     ctx.set_source_rgb(0.310, 0.702, 1.000)  # #4FB3FF border
                 ctx.set_line_width(1.2)
-                _rounded_rect(ctx, x + 0.5, y + 0.5, max(2.0, seg_w - 1.0), seg_h - 1.0, 2.2)
+                _rounded_rect(
+                    ctx, x + 0.5, y + 0.5, max(2.0, seg_w - 1.0), seg_h - 1.0, 2.2
+                )
                 ctx.stroke()
             elif is_counted:
                 ctx.set_source_rgb(0.310, 0.702, 1.000)  # #4FB3FF
@@ -103,9 +108,13 @@ class CountedDaysBar(Gtk.DrawingArea):
                 ctx.set_source_rgb(0.098, 0.133, 0.204)
                 _rounded_rect(ctx, x, y, seg_w, seg_h, 2.5)
                 ctx.fill()
-                ctx.set_source_rgba(0.984, 0.847, 0.463, 0.55)  # #FBD876 off-day outline
+                ctx.set_source_rgba(
+                    0.984, 0.847, 0.463, 0.55
+                )  # #FBD876 off-day outline
                 ctx.set_line_width(1.0)
-                _rounded_rect(ctx, x + 0.5, y + 0.5, max(2.0, seg_w - 1.0), seg_h - 1.0, 2.2)
+                _rounded_rect(
+                    ctx, x + 0.5, y + 0.5, max(2.0, seg_w - 1.0), seg_h - 1.0, 2.2
+                )
                 ctx.stroke()
             else:
                 ctx.set_source_rgb(0.133, 0.188, 0.286)  # #223049

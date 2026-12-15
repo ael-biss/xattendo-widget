@@ -1,8 +1,9 @@
 """GTK pill widget and child-window construction for PillWindow."""
 
 import gi
-gi.require_version('Gtk', '3.0')
-gi.require_version('Gdk', '3.0')
+
+gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
 from gi.repository import Gdk, GLib, Gtk
 
 import datetime
@@ -41,17 +42,19 @@ def init_pill_state(
     pill._x11_monitor: Optional[X11TopBarInputMonitor] = None
     pill._idle_monitor = idle_monitor or IdleMonitor()
     pill._ring_base_fraction: float = 0.0
-    pill._ring_base_state: str = 'active'
+    pill._ring_base_state: str = "active"
     pill.idle_overlay = IdleFlashOverlay()
     pill._pending_update: Optional[UpdateInfo] = None
-    pill._notified_update_ver: str = ''
+    pill._notified_update_ver: str = ""
     pill._hidden_by_env = False
     pill._syncing = False
     pill._sync_gen: int = 0
 
     pill.local_snapshot: Optional[LocalTrackerSnapshot] = None
     pill.linked_state: Optional[LinkedAccountsState] = initial_linked
-    pill.triggered_events: Set[str] = set(initial_triggered_events) if initial_triggered_events else set()
+    pill.triggered_events: Set[str] = (
+        set(initial_triggered_events) if initial_triggered_events else set()
+    )
     pill.notifier = NotificationEvaluator(pill.triggered_events)
     pill._last_poll_mono: float = 0.0
     pill._last_update_check_mono: Optional[float] = None
@@ -80,9 +83,8 @@ def init_pill_state(
     pill._raw_hovered = False
 
 
-
 def build_pill_ui_and_windows(pill) -> None:
-    pill.get_style_context().add_class('xattendo-transparent')
+    pill.get_style_context().add_class("xattendo-transparent")
     pill.set_title(APP_NAME)
     pill.set_decorated(False)
     pill.set_keep_above(True)
@@ -101,15 +103,15 @@ def build_pill_ui_and_windows(pill) -> None:
             | Gdk.EventMask.BUTTON_RELEASE_MASK
             | Gdk.EventMask.POINTER_MOTION_MASK
         )
-        event_box.connect('button-press-event', pill._on_button_press)
-        event_box.connect('button-release-event', pill._on_button_release)
-        event_box.connect('motion-notify-event', pill._on_motion)
+        event_box.connect("button-press-event", pill._on_button_press)
+        event_box.connect("button-release-event", pill._on_button_release)
+        event_box.connect("motion-notify-event", pill._on_motion)
 
     spacing = 6 if pill._top_bar_mode else 8
     pill.pill = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=spacing)
-    pill.pill.get_style_context().add_class('xattendo-pill')
+    pill.pill.get_style_context().add_class("xattendo-pill")
     if pill._top_bar_mode:
-        pill.pill.get_style_context().add_class('top-bar-mode')
+        pill.pill.get_style_context().add_class("top-bar-mode")
     event_box.add(pill.pill)
     pill.add(event_box)
 
@@ -118,24 +120,26 @@ def build_pill_ui_and_windows(pill) -> None:
     pill.ring_widget.set_valign(Gtk.Align.CENTER)
     pill.pill.pack_start(pill.ring_widget, False, False, 0)
 
-    pill.name_lbl = Gtk.Label(label=tr(pill.config_service.config.language, 'pill_done'))
-    pill.name_lbl.get_style_context().add_class('xattendo-pill-name')
+    pill.name_lbl = Gtk.Label(
+        label=tr(pill.config_service.config.language, "pill_done")
+    )
+    pill.name_lbl.get_style_context().add_class("xattendo-pill-name")
     pill.name_lbl.set_no_show_all(True)
     pill.pill.pack_start(pill.name_lbl, False, False, 0)
 
-    pill.sep_lbl = Gtk.Label(label='|')
-    pill.sep_lbl.get_style_context().add_class('xattendo-pill-sep')
+    pill.sep_lbl = Gtk.Label(label="|")
+    pill.sep_lbl.get_style_context().add_class("xattendo-pill-sep")
     pill.sep_lbl.set_no_show_all(True)
     pill.pill.pack_start(pill.sep_lbl, False, False, 0)
 
-    pill.time_lbl = Gtk.Label(label='00:00:00')
+    pill.time_lbl = Gtk.Label(label="00:00:00")
     pill.time_lbl.set_direction(Gtk.TextDirection.LTR)
-    pill.time_lbl.get_style_context().add_class('xattendo-pill-time')
+    pill.time_lbl.get_style_context().add_class("xattendo-pill-time")
     pill.pill.pack_start(pill.time_lbl, False, False, 0)
 
-    pill.eta_lbl = Gtk.Label(label='')
+    pill.eta_lbl = Gtk.Label(label="")
     pill.eta_lbl.set_direction(Gtk.TextDirection.LTR)
-    pill.eta_lbl.get_style_context().add_class('xattendo-pill-eta')
+    pill.eta_lbl.get_style_context().add_class("xattendo-pill-eta")
     pill.eta_lbl.set_no_show_all(True)
     pill.pill.pack_start(pill.eta_lbl, False, False, 0)
 
@@ -163,7 +167,9 @@ def build_pill_ui_and_windows(pill) -> None:
         on_open_guide=lambda: pill.onboarding_win.open_guide(0),
         on_clear_cookies_and_sync=pill.clear_cookies_and_sync,
         on_preview_idle_overlay=pill._preview_idle_overlay,
-        on_test_sound=lambda vol, preset=DEFAULT_SOUND_PRESET: pill.sound_service.play_preview(vol, kind=preset),
+        on_test_sound=lambda vol, preset=DEFAULT_SOUND_PRESET: pill.sound_service.play_preview(
+            vol, kind=preset
+        ),
     )
     pill.settings_win = pill.settings_panel
     pill.history_win = HistoryWindow(
@@ -173,9 +179,11 @@ def build_pill_ui_and_windows(pill) -> None:
     pill.popup_win = PopupWindow(
         config_service=pill.config_service,
         on_open_settings=lambda: pill.popup_win.open_near(
-            pill, pill._current_local_for_ui(), pill.linked_state, page='settings'
+            pill, pill._current_local_for_ui(), pill.linked_state, page="settings"
         ),
-        on_open_history=lambda: pill.history_win.open_window(pill._current_local_for_ui(), pill.linked_state),
+        on_open_history=lambda: pill.history_win.open_window(
+            pill._current_local_for_ui(), pill.linked_state
+        ),
         on_open_url=pill.system_service.open_url,
         on_refresh=pill._on_manual_refresh,
         on_reload=pill.reload_app,
@@ -186,7 +194,7 @@ def build_pill_ui_and_windows(pill) -> None:
         settings_panel=pill.settings_panel,
     )
 
-    pill.connect('size-allocate', pill._on_size_allocate)
+    pill.connect("size-allocate", pill._on_size_allocate)
     pill.config_service.subscribe(pill._on_config_changed)
 
 
@@ -199,7 +207,9 @@ def on_pill_config_changed(pill, cfg) -> None:
         pill._raw_dragging = False
         pill._raw_drag_button = 0
         pill._dragging = False
-    apply_rtl_layout(pill, is_rtl(cfg.language), ltr_widgets=(pill.time_lbl, pill.eta_lbl))
+    apply_rtl_layout(
+        pill, is_rtl(cfg.language), ltr_widgets=(pill.time_lbl, pill.eta_lbl)
+    )
     pill.onboarding_win.apply_language(cfg.language)
     pill.web_login_win.apply_language(cfg.language)
     pill.popup_win.apply_language(cfg.language)
@@ -215,7 +225,6 @@ def on_pill_config_changed(pill, cfg) -> None:
             pass
     pill._schedule_account_sync()
     pill._on_tick()
-
 
 
 def update_pill_env_visibility(pill) -> None:
@@ -240,4 +249,3 @@ def update_pill_env_visibility(pill) -> None:
     return False
 
     # --- Floating Mode GTK Pointer Handlers ---
-

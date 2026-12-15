@@ -5,8 +5,9 @@ from typing import Optional, Tuple
 
 import cairo
 import gi
-gi.require_version('Gtk', '3.0')
-gi.require_version('Gdk', '3.0')
+
+gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
 from gi.repository import Gdk, Gtk
 
 from xattendo_widget.ui.widgets.cairo_utils import _rounded_rect
@@ -23,7 +24,7 @@ class HoverProgressBar(Gtk.DrawingArea):
         self._hovered: bool = False
         self._peek_alpha: float = 0.0
         self.set_size_request(-1, 14)
-        self.connect('draw', self._on_draw)
+        self.connect("draw", self._on_draw)
 
     def set_fraction(self, fraction: float) -> None:
         clamped = max(0.0, min(1.0, float(fraction)))
@@ -31,11 +32,17 @@ class HoverProgressBar(Gtk.DrawingArea):
             self._fraction = clamped
             self.queue_draw()
 
-    def set_state(self, fraction: float, complete: bool = False, off_day: bool = False) -> None:
+    def set_state(
+        self, fraction: float, complete: bool = False, off_day: bool = False
+    ) -> None:
         clamped = max(0.0, min(1.0, float(fraction)))
         comp = bool(complete)
         off = bool(off_day)
-        if abs(clamped - self._fraction) >= 0.002 or comp != self._complete or off != self._off_day:
+        if (
+            abs(clamped - self._fraction) >= 0.002
+            or comp != self._complete
+            or off != self._off_day
+        ):
             self._fraction = clamped
             self._complete = comp
             self._off_day = off
@@ -114,7 +121,7 @@ class GoalPlanProgressBar(Gtk.DrawingArea):
         self._planned_frac: float = 0.0
         self._is_shortfall: bool = False
         self.set_size_request(-1, 10)
-        self.connect('draw', self._on_draw)
+        self.connect("draw", self._on_draw)
 
     def set_fractions(
         self,

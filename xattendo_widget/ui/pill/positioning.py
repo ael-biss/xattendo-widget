@@ -4,8 +4,9 @@ import time
 from typing import Tuple
 
 import gi
-gi.require_version('Gtk', '3.0')
-gi.require_version('Gdk', '3.0')
+
+gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
 from gi.repository import Gdk, GLib, Gtk
 
 from xattendo_widget.services.x11_topbar import BUTTON1_MASK, BUTTON2_MASK
@@ -24,18 +25,15 @@ class PillPositionController:
         panel_h = raw_panel_h if 16 <= raw_panel_h <= 64 else 28
         return (geo, panel_h)
 
-
     def top_bar_y(self) -> int:
         geo, panel_h = self.get_monitor_metrics()
         _, height = self.pill.get_size()
         return geo.y + max(0, (panel_h - height) // 2)
 
-
     def move_to(self, x: int, y: int) -> None:
         self.pill._pos_x = x
         self.pill._pos_y = y
         self.pill.move(x, y)
-
 
     def get_screen_rect(self) -> Tuple[int, int, int, int]:
         width, height = self.pill.get_size()
@@ -43,7 +41,6 @@ class PillPositionController:
             return (self.pill._pos_x, self.pill._pos_y, width, height)
         px, py = self.pill.get_position()
         return (px, py, width, height)
-
 
     def clamp_position(self, x: int, y: int) -> Tuple[int, int]:
         geo, panel_h = self.get_monitor_metrics()
@@ -56,14 +53,12 @@ class PillPositionController:
         max_y = geo.y + geo.height - max(height, 30) - 4
         return (max(min_x, min(x, max_x)), max(min_y, min(y, max_y)))
 
-
     def on_size_allocate(self, _widget, _allocation) -> None:
         if not self.pill._top_bar_mode or self.pill._hidden_by_env:
             return
         nx, ny = self.clamp_position(self.pill._pos_x, self.top_bar_y())
         if nx != self.pill._pos_x or ny != self.pill._pos_y:
             self.move_to(nx, ny)
-
 
     def apply_initial_position(self) -> bool:
         cfg = self.pill.config_service.config
@@ -89,12 +84,11 @@ class PillPositionController:
             self.reset_position()
         return False
 
-
     def apply_top_bar_preset(self, preset: str) -> None:
         geo, _ = self.get_monitor_metrics()
-        if preset == 'left':
+        if preset == "left":
             target_x = geo.x + int(geo.width * 0.28)
-        elif preset == 'center_right':
+        elif preset == "center_right":
             target_x = geo.x + int(geo.width * 0.62)
         else:
             target_x = geo.x + int(geo.width * 0.74)
@@ -109,10 +103,9 @@ class PillPositionController:
         if self.pill.popup_win.get_visible():
             GLib.idle_add(self.pill.popup_win._reposition_near_anchor)
 
-
     def reset_position(self) -> None:
         if self.pill._top_bar_mode:
-            self.apply_top_bar_preset('right')
+            self.apply_top_bar_preset("right")
             return
         geo, panel_h = self.get_monitor_metrics()
         x = geo.x + geo.width - 190
@@ -125,11 +118,9 @@ class PillPositionController:
         if self.pill.popup_win.get_visible():
             GLib.idle_add(self.pill.popup_win._reposition_near_anchor)
 
-
     def x11_to_logical(self, rx_px: int, ry_px: int) -> Tuple[int, int]:
         scale = max(1, self.pill.get_scale_factor())
         return (rx_px // scale, ry_px // scale)
-
 
     def hit_test_top_bar(self, lx: int, ly: int) -> bool:
         if self.pill._hidden_by_env or not self.pill.get_visible():
@@ -140,17 +131,15 @@ class PillPositionController:
         bottom_edge = max(py + ph, geo.y + panel_h)
         return (px <= lx <= px + pw) and (top_edge <= ly <= bottom_edge)
 
-
     def set_raw_hover(self, hovered: bool) -> None:
         if hovered == self.pill._raw_hovered:
             return
         self.pill._raw_hovered = hovered
         ctx = self.pill.pill.get_style_context()
         if hovered:
-            ctx.add_class('xattendo-pill-hover')
+            ctx.add_class("xattendo-pill-hover")
         else:
-            ctx.remove_class('xattendo-pill-hover')
-
+            ctx.remove_class("xattendo-pill-hover")
 
     def on_raw_button_press(self, button: int, rx_px: int, ry_px: int) -> None:
         lx, ly = self.x11_to_logical(rx_px, ry_px)
@@ -178,11 +167,17 @@ class PillPositionController:
         elif button == 3:
             if self.pill.popup_win.is_force_update_active:
                 if not self.pill.popup_win.get_visible():
-                    self.pill.popup_win.toggle_near(self, self.pill._current_local_for_ui(), self.pill.linked_state)
+                    self.pill.popup_win.toggle_near(
+                        self, self.pill._current_local_for_ui(), self.pill.linked_state
+                    )
                 return
             self.pill.history_win.hide()
-            self.pill.popup_win.open_near(self, self.pill._current_local_for_ui(), self.pill.linked_state, page='settings')
-
+            self.pill.popup_win.open_near(
+                self,
+                self.pill._current_local_for_ui(),
+                self.pill.linked_state,
+                page="settings",
+            )
 
     def finish_raw_drag(self, button: int) -> None:
         was_moved = self.pill._raw_drag_moved
@@ -193,15 +188,18 @@ class PillPositionController:
             self.pill.config_service.config.top_bar_x = self.pill._pos_x
             self.pill.config_service.save(notify=False)
         elif button == 1:
-            self.pill.popup_win.toggle_near(self, self.pill._current_local_for_ui(), self.pill.linked_state)
-
+            self.pill.popup_win.toggle_near(
+                self, self.pill._current_local_for_ui(), self.pill.linked_state
+            )
 
     def on_raw_motion(self, rx_px: int, ry_px: int, mask: int) -> None:
         lx, ly = self.x11_to_logical(rx_px, ry_px)
         self.set_raw_hover(self.hit_test_top_bar(lx, ly))
         if not self.pill._raw_dragging:
             return
-        expected_mask = BUTTON1_MASK if self.pill._raw_drag_button == 1 else BUTTON2_MASK
+        expected_mask = (
+            BUTTON1_MASK if self.pill._raw_drag_button == 1 else BUTTON2_MASK
+        )
         if (mask & expected_mask) == 0:
             self.finish_raw_drag(self.pill._raw_drag_button)
             return
@@ -212,15 +210,15 @@ class PillPositionController:
             self.pill._raw_drag_moved = True
             if self.pill.popup_win.get_visible():
                 self.pill.popup_win.hide()
-            nx, ny = self.clamp_position(self.pill._raw_win_start_x + dx, self.top_bar_y())
+            nx, ny = self.clamp_position(
+                self.pill._raw_win_start_x + dx, self.top_bar_y()
+            )
             self.move_to(nx, ny)
-
 
     def on_raw_button_release(self, button: int, _rx_px: int, _ry_px: int) -> None:
         if not self.pill._raw_dragging or button != self.pill._raw_drag_button:
             return
         self.finish_raw_drag(button)
-
 
     def on_button_press(self, _widget, event) -> bool:
         self.pill._on_user_activity()
@@ -234,13 +232,19 @@ class PillPositionController:
         if event.button == 3:
             if self.pill.popup_win.is_force_update_active:
                 if not self.pill.popup_win.get_visible():
-                    self.pill.popup_win.toggle_near(self, self.pill._current_local_for_ui(), self.pill.linked_state)
+                    self.pill.popup_win.toggle_near(
+                        self, self.pill._current_local_for_ui(), self.pill.linked_state
+                    )
                 return True
             self.pill.history_win.hide()
-            self.pill.popup_win.open_near(self, self.pill._current_local_for_ui(), self.pill.linked_state, page='settings')
+            self.pill.popup_win.open_near(
+                self,
+                self.pill._current_local_for_ui(),
+                self.pill.linked_state,
+                page="settings",
+            )
             return True
         return False
-
 
     def on_motion(self, _widget, event) -> bool:
         self.pill._on_user_activity()
@@ -252,10 +256,11 @@ class PillPositionController:
             self.pill._drag_moved = True
             if self.pill.popup_win.get_visible():
                 self.pill.popup_win.hide()
-            nx, ny = self.clamp_position(self.pill._win_start_x + dx, self.pill._win_start_y + dy)
+            nx, ny = self.clamp_position(
+                self.pill._win_start_x + dx, self.pill._win_start_y + dy
+            )
             self.move_to(nx, ny)
         return True
-
 
     def on_button_release(self, _widget, event) -> bool:
         if event.button == 1 and self.pill._dragging:
@@ -267,6 +272,8 @@ class PillPositionController:
                 self.pill.config_service.config.widget_y = y
                 self.pill.config_service.save(notify=False)
             else:
-                self.pill.popup_win.toggle_near(self, self.pill._current_local_for_ui(), self.pill.linked_state)
+                self.pill.popup_win.toggle_near(
+                    self, self.pill._current_local_for_ui(), self.pill.linked_state
+                )
             return True
         return False

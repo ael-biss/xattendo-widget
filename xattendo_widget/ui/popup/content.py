@@ -52,14 +52,16 @@ def apply_popup_language(popup, lang: str) -> None:
     )
     if popup.settings_panel is not None:
         popup.settings_panel.apply_language(lang)
-    popup.title_lbl.set_text(tr(lang, 'logtime_title'))
-    popup.hero_title_lbl.set_text("Today's active time" if lang == 'en' else tr(lang, 'todays_active_time'))
-    popup.attendo_title_lbl.set_text(tr(lang, 'attendo_this_week_title'))
-    popup.nav_overview_btn.set_label(tr(lang, 'tab_overview'))
-    popup.nav_settings_btn.set_label(tr(lang, 'tab_settings'))
-    popup.refresh_icon_btn.set_tooltip_text(tr(lang, 'refresh'))
-    popup.update_req_title_lbl.set_text(tr(lang, 'update_required_title'))
-    popup.update_req_desc_lbl.set_text(tr(lang, 'update_required_desc'))
+    popup.title_lbl.set_text(tr(lang, "logtime_title"))
+    popup.hero_title_lbl.set_text(
+        "Today's active time" if lang == "en" else tr(lang, "todays_active_time")
+    )
+    popup.attendo_title_lbl.set_text(tr(lang, "attendo_this_week_title"))
+    popup.nav_overview_btn.set_label(tr(lang, "tab_overview"))
+    popup.nav_settings_btn.set_label(tr(lang, "tab_settings"))
+    popup.refresh_icon_btn.set_tooltip_text(tr(lang, "refresh"))
+    popup.update_req_title_lbl.set_text(tr(lang, "update_required_title"))
+    popup.update_req_desc_lbl.set_text(tr(lang, "update_required_desc"))
     if popup._pending_update is not None:
         popup.set_pending_update(popup._pending_update)
     popup._update_pin_button()
@@ -86,28 +88,30 @@ def update_popup_content(
     if linked and linked.login:
         parts.append(linked.login)
     if cur:
-        parts.append(cur.host.split('.')[0])
+        parts.append(cur.host.split(".")[0])
         parts.append(cur.session_id)
-    popup.sub_lbl.set_text(', '.join(parts) if parts else 'x11')
+    popup.sub_lbl.set_text(", ".join(parts) if parts else "x11")
 
     # Status pill
     s_ctx = popup.status_pill.get_style_context()
-    s_ctx.remove_class('status-active')
-    s_ctx.remove_class('status-locked')
+    s_ctx.remove_class("status-active")
+    s_ctx.remove_class("status-locked")
     live_session = bool(cur and cur.live)
     locked_now = bool(live_session and cur.locked_now)
     if live_session:
         if locked_now:
-            s_ctx.add_class('status-locked')
+            s_ctx.add_class("status-locked")
             popup.status_pill.set_text(f"● {tr(lang, 'status_locked').capitalize()}")
         else:
-            s_ctx.add_class('status-active')
+            s_ctx.add_class("status-active")
             popup.status_pill.set_text(f"● {tr(lang, 'status_active').capitalize()}")
     else:
         popup.status_pill.set_text(f"● {tr(lang, 'status_idle').capitalize()}")
 
     # Today Strip & Daily Target
-    today_net, _today_gross, today_locked = compute_effective_today_metrics(local, linked)
+    today_net, _today_gross, today_locked = compute_effective_today_metrics(
+        local, linked
+    )
     daily = calculate_daily_average_target(
         local,
         linked,
@@ -124,17 +128,21 @@ def update_popup_content(
     )
     day_num, total_days, today_counted = compute_current_period_day(local, linked)
     popup.today_date_lbl.set_text(
-        format_short_date(campus_now(datetime.datetime.fromtimestamp(local.now_ts)), lang)
+        format_short_date(
+            campus_now(datetime.datetime.fromtimestamp(local.now_ts)), lang
+        )
     )
-    popup.today_day_pill.set_text(tr(lang, 'day_of_period_pill', day=day_num, total=total_days))
+    popup.today_day_pill.set_text(
+        tr(lang, "day_of_period_pill", day=day_num, total=total_days)
+    )
     for w in (popup.today_dot_lbl, popup.today_day_pill):
         w_ctx = w.get_style_context()
-        w_ctx.remove_class('done')
-        w_ctx.remove_class('off-day')
+        w_ctx.remove_class("done")
+        w_ctx.remove_class("off-day")
         if daily.is_off_day:
-            w_ctx.add_class('off-day')
+            w_ctx.add_class("off-day")
         elif daily.done or today_counted:
-            w_ctx.add_class('done')
+            w_ctx.add_class("done")
 
     popup.daily_progress.set_state(
         daily.fraction,
@@ -151,9 +159,16 @@ def update_popup_content(
         default_start=local.period_start,
         default_end=local.period_end,
     )
-    _eff_h, attendo_min_h = resolve_effective_period_target(cfg.period_target_hours, linked)
+    _eff_h, attendo_min_h = resolve_effective_period_target(
+        cfg.period_target_hours, linked
+    )
     popup.period_range_lbl.set_text(
-        tr(lang, 'attendo_period_range', start=p_start[5:10] if p_start else '—', end=p_end[5:10] if p_end else '—')
+        tr(
+            lang,
+            "attendo_period_range",
+            start=p_start[5:10] if p_start else "—",
+            end=p_end[5:10] if p_end else "—",
+        )
     )
     p_hours = p_net / 3600.0
     popup.period_progress.set_state(
@@ -174,7 +189,7 @@ def update_popup_content(
             start_wd = datetime.date.fromisoformat(p_start[:10]).weekday()
         except ValueError:
             start_wd = 0
-    day_labels = [tr(lang, f'wd_initial_{(start_wd + i) % 7}') for i in range(7)]
+    day_labels = [tr(lang, f"wd_initial_{(start_wd + i) % 7}") for i in range(7)]
 
     att_linked = bool(linked and linked.attendo_linked)
     if att_linked and linked and linked.current_period:
@@ -202,7 +217,7 @@ def update_popup_content(
         )
     else:
         counted_days = 0
-        popup.attendo_val_lbl.set_text('—')
+        popup.attendo_val_lbl.set_text("—")
         popup.days_bar.set_days(
             0,
             7,
@@ -213,21 +228,21 @@ def update_popup_content(
         )
 
     popup._render_state = {
-        'daily': daily,
-        'today_net': today_net,
-        'today_locked': today_locked,
-        'now_ts': local.now_ts,
-        'daily_done_at': daily_done_at,
-        'live_session': live_session,
-        'locked_now': locked_now,
-        'p_net': p_net,
-        'target_h': target_h,
-        'attendo_min_h': attendo_min_h,
-        'period_pct': pct,
-        'left_h': left_h,
-        'remaining_days': daily.remaining_days,
-        'att_linked': att_linked,
-        'counted_days': counted_days,
+        "daily": daily,
+        "today_net": today_net,
+        "today_locked": today_locked,
+        "now_ts": local.now_ts,
+        "daily_done_at": daily_done_at,
+        "live_session": live_session,
+        "locked_now": locked_now,
+        "p_net": p_net,
+        "target_h": target_h,
+        "attendo_min_h": attendo_min_h,
+        "period_pct": pct,
+        "left_h": left_h,
+        "remaining_days": daily.remaining_days,
+        "att_linked": att_linked,
+        "counted_days": counted_days,
     }
     render_today_card(popup)
     render_period_card(popup)

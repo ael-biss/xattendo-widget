@@ -9,15 +9,16 @@ from xattendo_widget.constants import GITHUB_REPO_URL
 
 class TestUiPopupSmoke(unittest.TestCase):
     def test_gtk_popup_and_settings_smoke(self):
-        if not os.environ.get('DISPLAY'):
-            self.skipTest('No DISPLAY available')
+        if not os.environ.get("DISPLAY"):
+            self.skipTest("No DISPLAY available")
         from run import AppController
         from xattendo_widget import __version__
         from xattendo_widget.ui.styles import install_css
 
         install_css()
         from xattendo_widget.ui.ring_widget import HeaderIcon
-        for mode, expect_done in (('active', False), ('done', True)):
+
+        for mode, expect_done in (("active", False), ("done", True)):
             ctrl = AppController(simulate=mode)
             try:
                 pill = ctrl.pill
@@ -30,84 +31,107 @@ class TestUiPopupSmoke(unittest.TestCase):
                 cfg.off_weekdays = []
                 cfg.skipped_dates = []
                 cfg.unskipped_dates = []
-                cfg.pill_display_mode = 'time'
+                cfg.pill_display_mode = "time"
                 cfg.show_daily_finish_on_pill = True
                 pill._on_tick()
-                self.assertEqual(pill.popup_win.version_lbl.get_text(), f'v{__version__}')
+                self.assertEqual(
+                    pill.popup_win.version_lbl.get_text(), f"v{__version__}"
+                )
                 self.assertIsInstance(pill.popup_win.pin_icon, HeaderIcon)
                 self.assertIsInstance(pill.popup_win.refresh_icon, HeaderIcon)
                 self.assertEqual(pill.name_lbl.get_visible(), expect_done)
-                self.assertEqual(pill.ring_widget._state, 'done' if expect_done else 'active')
-                if mode == 'active':
+                self.assertEqual(
+                    pill.ring_widget._state, "done" if expect_done else "active"
+                )
+                if mode == "active":
                     self.assertTrue(pill.eta_lbl.get_visible())
-                    self.assertTrue(pill.eta_lbl.get_text().startswith('→ '))
+                    self.assertTrue(pill.eta_lbl.get_text().startswith("→ "))
                 pill.popup_win.toggle_near(pill, pill.local_snapshot, pill.linked_state)
                 self.assertTrue(pill.popup_win.get_visible())
-                self.assertFalse(hasattr(pill.popup_win, 'nav_sessions_btn'))
-                self.assertIsNone(pill.popup_win.stack.get_child_by_name('sessions'))
+                self.assertFalse(hasattr(pill.popup_win, "nav_sessions_btn"))
+                self.assertIsNone(pill.popup_win.stack.get_child_by_name("sessions"))
                 self.assertTrue(len(pill.popup_win.today_date_lbl.get_text()) > 3)
-                self.assertIn('of 7', pill.popup_win.today_day_pill.get_text())
+                self.assertIn("of 7", pill.popup_win.today_day_pill.get_text())
                 self.assertIsNotNone(pill.popup_win.days_bar._current_day)
                 self.assertGreaterEqual(pill.popup_win.days_bar._current_day, 1)
                 self.assertLessEqual(pill.popup_win.days_bar._current_day, 7)
                 self.assertFalse(pill.popup_win.days_bar._show_labels)
-                if mode == 'active':
+                if mode == "active":
                     # Peek animation starts on open and is cancelled on hover
                     self.assertIsNotNone(pill.popup_win._peek_source_id)
-                    self.assertTrue(pill.popup_win._card_boxes['today'].get_style_context().has_class('peek'))
+                    self.assertTrue(
+                        pill.popup_win._card_boxes["today"]
+                        .get_style_context()
+                        .has_class("peek")
+                    )
                     self.assertGreater(pill.popup_win.daily_progress._peek_alpha, 0.0)
 
                     # Default state (no hover)
-                    self.assertIn('%', pill.popup_win.today_right_lbl.get_text())
+                    self.assertIn("%", pill.popup_win.today_right_lbl.get_text())
                     self.assertFalse(pill.popup_win.today_hover_badge.get_visible())
                     self.assertTrue(pill.popup_win.today_locked_badge.get_visible())
-                    self.assertIn('Locked', pill.popup_win.today_locked_lbl.get_text())
+                    self.assertIn("Locked", pill.popup_win.today_locked_lbl.get_text())
                     self.assertFalse(pill.popup_win.daily_progress._hovered)
-                    self.assertIn('%', pill.popup_win.period_right_lbl.get_text())
+                    self.assertIn("%", pill.popup_win.period_right_lbl.get_text())
                     self.assertFalse(pill.popup_win.period_hover_badge.get_visible())
                     self.assertFalse(pill.popup_win.period_progress._hovered)
-                    self.assertIn('of 7 days', pill.popup_win.attendo_days_lbl.get_text())
+                    self.assertIn(
+                        "of 7 days", pill.popup_win.attendo_days_lbl.get_text()
+                    )
 
                     # Hover states
-                    pill.popup_win.set_card_hovered('today', True)
+                    pill.popup_win.set_card_hovered("today", True)
                     self.assertIsNone(pill.popup_win._peek_source_id)
-                    self.assertFalse(pill.popup_win._card_boxes['today'].get_style_context().has_class('peek'))
+                    self.assertFalse(
+                        pill.popup_win._card_boxes["today"]
+                        .get_style_context()
+                        .has_class("peek")
+                    )
                     self.assertEqual(pill.popup_win.daily_progress._peek_alpha, 0.0)
                     self.assertTrue(pill.popup_win.daily_progress._hovered)
-                    self.assertIn('live', pill.popup_win.today_right_lbl.get_text())
-                    self.assertIn('left', pill.popup_win.today_bottom_lbl.get_text())
+                    self.assertIn("live", pill.popup_win.today_right_lbl.get_text())
+                    self.assertIn("left", pill.popup_win.today_bottom_lbl.get_text())
                     self.assertFalse(pill.popup_win.today_locked_badge.get_visible())
                     self.assertTrue(pill.popup_win.today_hover_badge.get_visible())
-                    self.assertIn('Done at', pill.popup_win.today_hover_badge.get_text())
+                    self.assertIn(
+                        "Done at", pill.popup_win.today_hover_badge.get_text()
+                    )
 
-                    pill.popup_win.set_card_hovered('period', True)
+                    pill.popup_win.set_card_hovered("period", True)
                     self.assertTrue(pill.popup_win.period_progress._hovered)
-                    self.assertIn('days left', pill.popup_win.period_right_lbl.get_text())
-                    self.assertIn('left', pill.popup_win.period_bottom_lbl.get_text())
+                    self.assertIn(
+                        "days left", pill.popup_win.period_right_lbl.get_text()
+                    )
+                    self.assertIn("left", pill.popup_win.period_bottom_lbl.get_text())
                     self.assertTrue(pill.popup_win.period_hover_badge.get_visible())
-                    self.assertIn('/ day', pill.popup_win.period_hover_badge.get_text())
+                    self.assertIn("/ day", pill.popup_win.period_hover_badge.get_text())
 
-                    pill.popup_win.set_card_hovered('attendo', True)
+                    pill.popup_win.set_card_hovered("attendo", True)
                     self.assertTrue(pill.popup_win.days_bar._show_labels)
-                    self.assertIn('to go', pill.popup_win.attendo_days_lbl.get_text())
+                    self.assertIn("to go", pill.popup_win.attendo_days_lbl.get_text())
 
                     # Hit-testing over middle of windowed child widgets (HoverProgressBar / CountedDaysBar)
                     from gi.repository import Gtk as _GtkHit
+
                     for _ in range(10):
                         while _GtkHit.events_pending():
                             _GtkHit.main_iteration_do(False)
                     for expected_name, child_w in (
-                        ('today', pill.popup_win.daily_progress),
-                        ('period', pill.popup_win.period_progress),
-                        ('attendo', pill.popup_win.days_bar),
+                        ("today", pill.popup_win.daily_progress),
+                        ("period", pill.popup_win.period_progress),
+                        ("attendo", pill.popup_win.days_bar),
                     ):
                         alloc = child_w.get_allocation()
-                        coords = child_w.translate_coordinates(pill.popup_win, alloc.width / 2.0, alloc.height / 2.0)
+                        coords = child_w.translate_coordinates(
+                            pill.popup_win, alloc.width / 2.0, alloc.height / 2.0
+                        )
                         self.assertIsNotNone(coords)
-                        hit = pill.popup_win._update_hover_at_point(coords[0], coords[1])
+                        hit = pill.popup_win._update_hover_at_point(
+                            coords[0], coords[1]
+                        )
                         self.assertEqual(hit, expected_name)
                         self.assertTrue(pill.popup_win._card_hovered[expected_name])
-                        for other in ('today', 'period', 'attendo'):
+                        for other in ("today", "period", "attendo"):
                             if other != expected_name:
                                 self.assertFalse(pill.popup_win._card_hovered[other])
                     self.assertIsNone(pill.popup_win._update_hover_at_point(0.0, 0.0))
@@ -116,6 +140,7 @@ class TestUiPopupSmoke(unittest.TestCase):
                     # Bubbled child pointer/leave events must use PopupWindow coords, not child event.x/y
                     from types import SimpleNamespace
                     from gi.repository import Gdk as _GdkHit
+
                     dp_alloc = pill.popup_win.daily_progress.get_allocation()
                     dp_coords = pill.popup_win.daily_progress.translate_coordinates(
                         pill.popup_win, dp_alloc.width / 2.0, dp_alloc.height / 2.0
@@ -123,54 +148,83 @@ class TestUiPopupSmoke(unittest.TestCase):
                     self.assertIsNotNone(dp_coords)
                     with patch.object(
                         pill.popup_win,
-                        '_update_hover_from_pointer',
-                        side_effect=lambda: (pill.popup_win._update_hover_at_point(dp_coords[0], dp_coords[1]), False)[1],
+                        "_update_hover_from_pointer",
+                        side_effect=lambda: (
+                            pill.popup_win._update_hover_at_point(
+                                dp_coords[0], dp_coords[1]
+                            ),
+                            False,
+                        )[1],
                     ):
                         pill.popup_win._on_window_pointer_event(
                             pill.popup_win, SimpleNamespace(x=10.0, y=10.0)
                         )
-                        self.assertTrue(pill.popup_win._card_hovered['today'])
+                        self.assertTrue(pill.popup_win._card_hovered["today"])
                         pill.popup_win._on_window_leave(
                             pill.popup_win,
-                            SimpleNamespace(window=object(), detail=_GdkHit.NotifyType.NONLINEAR),
+                            SimpleNamespace(
+                                window=object(), detail=_GdkHit.NotifyType.NONLINEAR
+                            ),
                         )
-                        self.assertTrue(pill.popup_win._card_hovered['today'])
+                        self.assertTrue(pill.popup_win._card_hovered["today"])
                     pill.popup_win._on_window_leave(
                         pill.popup_win,
-                        SimpleNamespace(window=pill.popup_win.get_window(), detail=_GdkHit.NotifyType.NONLINEAR),
+                        SimpleNamespace(
+                            window=pill.popup_win.get_window(),
+                            detail=_GdkHit.NotifyType.NONLINEAR,
+                        ),
                     )
                     self.assertFalse(any(pill.popup_win._card_hovered.values()))
-                elif mode == 'done':
-                    self.assertEqual(pill.popup_win.today_right_lbl.get_text(), 'Done ✓')
+                elif mode == "done":
+                    self.assertEqual(
+                        pill.popup_win.today_right_lbl.get_text(), "Done ✓"
+                    )
                     self.assertFalse(pill.popup_win.period_hover_badge.get_visible())
                     pill.linked_state.target_hours = 24.0
-                    pill.popup_win.update_content(pill.local_snapshot, pill.linked_state)
-                    self.assertEqual(pill.popup_win.period_right_lbl.get_text(), 'Goal reached')
+                    pill.popup_win.update_content(
+                        pill.local_snapshot, pill.linked_state
+                    )
+                    self.assertEqual(
+                        pill.popup_win.period_right_lbl.get_text(), "Goal reached"
+                    )
                 pill.popup_win.hide()
                 self.assertFalse(any(pill.popup_win._card_hovered.values()))
                 self.assertFalse(pill.popup_win.daily_progress._hovered)
                 self.assertFalse(pill.popup_win.period_progress._hovered)
                 self.assertFalse(pill.popup_win.days_bar._show_labels)
-                if mode == 'active':
+                if mode == "active":
                     pill.history_win.open_window(pill.local_snapshot, pill.linked_state)
                     self.assertTrue(pill.history_win.get_visible())
                     pill.history_win.hide()
 
                     from gi.repository import Gtk as _Gtk
+
                     self.assertIs(pill.settings_win, pill.popup_win.settings_panel)
                     self.assertIsInstance(pill.popup_win.settings_panel, _Gtk.Box)
                     self.assertFalse(pill.settings_win.contains_screen_point(100, 100))
 
                     # Switching to Settings via bottom nav keeps popup open, hides main header, and blocks outside dismiss
-                    pill.popup_win.toggle_near(pill, pill.local_snapshot, pill.linked_state)
+                    pill.popup_win.toggle_near(
+                        pill, pill.local_snapshot, pill.linked_state
+                    )
                     self.assertTrue(pill.popup_win.allows_outside_dismiss)
                     pill.popup_win.nav_settings_btn.clicked()
                     self.assertTrue(pill.popup_win.get_visible())
                     self.assertTrue(pill.settings_win.get_visible())
-                    self.assertEqual(pill.popup_win.stack.get_visible_child_name(), 'settings')
+                    self.assertEqual(
+                        pill.popup_win.stack.get_visible_child_name(), "settings"
+                    )
                     self.assertFalse(pill.popup_win.main_header_wrap.get_visible())
-                    self.assertTrue(pill.popup_win.nav_settings_btn.get_style_context().has_class('active'))
-                    self.assertFalse(pill.popup_win.nav_overview_btn.get_style_context().has_class('active'))
+                    self.assertTrue(
+                        pill.popup_win.nav_settings_btn.get_style_context().has_class(
+                            "active"
+                        )
+                    )
+                    self.assertFalse(
+                        pill.popup_win.nav_overview_btn.get_style_context().has_class(
+                            "active"
+                        )
+                    )
                     self.assertFalse(pill.popup_win.allows_outside_dismiss)
                     pill.popup_win._opened_at = 0.0
                     pill.popup_win._on_focus_out(pill.popup_win, None)
@@ -179,10 +233,16 @@ class TestUiPopupSmoke(unittest.TestCase):
                     # Cancel returns to Overview inside the same popup card
                     pill.settings_win.cancel_btn.clicked()
                     self.assertTrue(pill.popup_win.get_visible())
-                    self.assertEqual(pill.popup_win.stack.get_visible_child_name(), 'overview')
+                    self.assertEqual(
+                        pill.popup_win.stack.get_visible_child_name(), "overview"
+                    )
                     self.assertTrue(pill.popup_win.main_header_wrap.get_visible())
                     self.assertTrue(pill.popup_win.allows_outside_dismiss)
-                    self.assertTrue(pill.popup_win.nav_overview_btn.get_style_context().has_class('active'))
+                    self.assertTrue(
+                        pill.popup_win.nav_overview_btn.get_style_context().has_class(
+                            "active"
+                        )
+                    )
                     pill.popup_win._on_focus_out(pill.popup_win, None)
                     self.assertFalse(pill.popup_win.get_visible())
 
@@ -190,17 +250,20 @@ class TestUiPopupSmoke(unittest.TestCase):
                     pill.settings_win.open_window(pill.linked_state)
                     self.assertTrue(pill.popup_win.get_visible())
                     self.assertTrue(pill.settings_win.get_visible())
-                    self.assertEqual(set(pill.settings_win._period_day_buttons.keys()), {None, 0, 1, 2, 3, 4, 5, 6})
-                    self.assertIn('none', pill.settings_win._browser_buttons)
+                    self.assertEqual(
+                        set(pill.settings_win._period_day_buttons.keys()),
+                        {None, 0, 1, 2, 3, 4, 5, 6},
+                    )
+                    self.assertIn("none", pill.settings_win._browser_buttons)
                     self.assertIsNotNone(pill.settings_win.clear_cookies_btn)
                     self.assertIsNotNone(pill.settings_win.relink_btn)
                     self.assertIsNotNone(pill.settings_win.refresh_combo)
                     for removed in (
-                        'intra_login_entry',
-                        'attendo_token_entry',
-                        'period_target_spin',
-                        'open_intra_btn',
-                        'open_attendo_btn',
+                        "intra_login_entry",
+                        "attendo_token_entry",
+                        "period_target_spin",
+                        "open_intra_btn",
+                        "open_attendo_btn",
                     ):
                         self.assertFalse(hasattr(pill.settings_win, removed))
                     for rev in (
@@ -215,53 +278,75 @@ class TestUiPopupSmoke(unittest.TestCase):
                     ):
                         self.assertFalse(rev.get_reveal_child())
                     self.assertIsNone(pill.settings_win._selected_goal_date)
-                    self.assertEqual(set(pill.settings_win._tab_buttons.keys()), {'general', 'goals', 'alerts', 'about'})
-                    for tab_name in ('general', 'goals', 'alerts', 'about'):
+                    self.assertEqual(
+                        set(pill.settings_win._tab_buttons.keys()),
+                        {"general", "goals", "alerts", "about"},
+                    )
+                    for tab_name in ("general", "goals", "alerts", "about"):
                         pill.settings_win._switch_tab(tab_name)
-                        self.assertEqual(pill.settings_win.settings_stack.get_visible_child_name(), tab_name)
-                    pill.settings_win._switch_tab('general')
+                        self.assertEqual(
+                            pill.settings_win.settings_stack.get_visible_child_name(),
+                            tab_name,
+                        )
+                    pill.settings_win._switch_tab("general")
 
-                    self.assertTrue(hasattr(pill.settings_win, 'idle_flash_switch'))
+                    self.assertTrue(hasattr(pill.settings_win, "idle_flash_switch"))
                     self.assertEqual(
                         pill.settings_win.idle_flash_switch.get_active(),
                         pill.config_service.config.idle_flash_enabled,
                     )
                     for attr in (
-                        'idle_min_spin',
-                        'idle_sec_spin',
-                        'idle_overlay_switch',
-                        'idle_opacity_scale',
-                        'idle_overlay_size_scale',
-                        'overlay_size_preview',
-                        '_overlay_size_preset_buttons',
-                        'idle_preview_btn',
-                        '_overlay_color_buttons',
-                        'period_target_stepper',
-                        'default_target_stepper',
-                        'day_target_stepper',
-                        '_goal_slot_tiles',
-                        '_goal_mode_buttons',
-                        '_weekly_off_buttons',
-                        'day_off_switch',
-                        'silence_idle_off_days_switch',
-                        'goals_summary_box',
-                        'sound_switch',
-                        'sound_preset_combo',
-                        'sound_volume_scale',
-                        'sound_test_btn',
+                        "idle_min_spin",
+                        "idle_sec_spin",
+                        "idle_overlay_switch",
+                        "idle_opacity_scale",
+                        "idle_overlay_size_scale",
+                        "overlay_size_preview",
+                        "_overlay_size_preset_buttons",
+                        "idle_preview_btn",
+                        "_overlay_color_buttons",
+                        "period_target_stepper",
+                        "default_target_stepper",
+                        "day_target_stepper",
+                        "_goal_slot_tiles",
+                        "_goal_mode_buttons",
+                        "_weekly_off_buttons",
+                        "day_off_switch",
+                        "silence_idle_off_days_switch",
+                        "goals_summary_box",
+                        "sound_switch",
+                        "sound_preset_combo",
+                        "sound_volume_scale",
+                        "sound_test_btn",
                     ):
                         self.assertTrue(hasattr(pill.settings_win, attr))
                     self.assertEqual(len(pill.settings_win._goal_slot_tiles), 7)
-                    self.assertEqual(set(pill.settings_win._overlay_size_preset_buttons.keys()), {'small', 'medium', 'large', 'full'})
+                    self.assertEqual(
+                        set(pill.settings_win._overlay_size_preset_buttons.keys()),
+                        {"small", "medium", "large", "full"},
+                    )
                     from gi.repository import Gtk as _Gtk
-                    self.assertEqual(pill.popup_win.pin_icon.get_halign(), _Gtk.Align.CENTER)
-                    self.assertEqual(pill.popup_win.pin_icon.get_valign(), _Gtk.Align.CENTER)
-                    self.assertEqual(pill.popup_win.refresh_icon.get_halign(), _Gtk.Align.CENTER)
-                    self.assertEqual(pill.popup_win.refresh_icon.get_valign(), _Gtk.Align.CENTER)
+
+                    self.assertEqual(
+                        pill.popup_win.pin_icon.get_halign(), _Gtk.Align.CENTER
+                    )
+                    self.assertEqual(
+                        pill.popup_win.pin_icon.get_valign(), _Gtk.Align.CENTER
+                    )
+                    self.assertEqual(
+                        pill.popup_win.refresh_icon.get_halign(), _Gtk.Align.CENTER
+                    )
+                    self.assertEqual(
+                        pill.popup_win.refresh_icon.get_valign(), _Gtk.Align.CENTER
+                    )
                     self.assertIsNotNone(pill.popup_win.pin_icon._svg_pixbuf)
-                    self.assertGreaterEqual(pill.popup_win.pin_icon._svg_pixbuf.get_width(), 48)
+                    self.assertGreaterEqual(
+                        pill.popup_win.pin_icon._svg_pixbuf.get_width(), 48
+                    )
                     self.assertIsNotNone(pill.popup_win.refresh_icon._svg_pixbuf)
-                    self.assertGreaterEqual(pill.popup_win.refresh_icon._svg_pixbuf.get_width(), 48)
+                    self.assertGreaterEqual(
+                        pill.popup_win.refresh_icon._svg_pixbuf.get_width(), 48
+                    )
                     self.assertIsNotNone(pill.popup_win.pin_icon._rsvg_handle)
                     self.assertIsNotNone(pill.popup_win.refresh_icon._rsvg_handle)
                     self.assertEqual(
@@ -270,10 +355,14 @@ class TestUiPopupSmoke(unittest.TestCase):
                     )
                     self.assertEqual(
                         int(round(pill.settings_win.idle_opacity_scale.get_value())),
-                        int(round(pill.config_service.config.idle_overlay_opacity * 100)),
+                        int(
+                            round(pill.config_service.config.idle_overlay_opacity * 100)
+                        ),
                     )
                     self.assertEqual(
-                        int(round(pill.settings_win.idle_overlay_size_scale.get_value())),
+                        int(
+                            round(pill.settings_win.idle_overlay_size_scale.get_value())
+                        ),
                         pill.config_service.config.idle_overlay_size_pct,
                     )
                     self.assertEqual(
@@ -285,15 +374,23 @@ class TestUiPopupSmoke(unittest.TestCase):
                         pill.config_service.config.sound_volume,
                     )
                     pill.settings_win.acc_sync_btn.clicked()
-                    self.assertTrue(pill.settings_win.acc_sync_revealer.get_reveal_child())
+                    self.assertTrue(
+                        pill.settings_win.acc_sync_revealer.get_reveal_child()
+                    )
                     pill.settings_win.acc_adv_btn.clicked()
-                    self.assertTrue(pill.settings_win.acc_adv_revealer.get_reveal_child())
+                    self.assertTrue(
+                        pill.settings_win.acc_adv_revealer.get_reveal_child()
+                    )
                     pill.settings_win.about_maint_btn.clicked()
-                    self.assertTrue(pill.settings_win.about_maint_revealer.get_reveal_child())
+                    self.assertTrue(
+                        pill.settings_win.about_maint_revealer.get_reveal_child()
+                    )
                     self.assertFalse(pill.settings_win.is_modal_open)
                     pill.settings_win._is_child_modal_open = lambda: True
                     self.assertTrue(pill.settings_win.is_modal_open)
-                    pill.settings_win._is_child_modal_open = pill.web_login_win.get_visible
+                    pill.settings_win._is_child_modal_open = (
+                        pill.web_login_win.get_visible
+                    )
 
                     self.assertIsNotNone(pill.settings_win.author_card)
                     self.assertIsNotNone(pill.settings_win.author_avatar)

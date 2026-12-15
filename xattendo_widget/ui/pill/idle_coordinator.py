@@ -4,7 +4,8 @@ import time
 from typing import Optional
 
 import gi
-gi.require_version('Gtk', '3.0')
+
+gi.require_version("Gtk", "3.0")
 from gi.repository import GLib
 
 from xattendo_widget.constants import (
@@ -35,13 +36,15 @@ class IdleFlashCoordinator:
         pos_x: float = DEFAULT_IDLE_OVERLAY_POS_X,
         pos_y: float = DEFAULT_IDLE_OVERLAY_POS_Y,
     ) -> None:
-        self.pill.idle_overlay.preview(color_hex, opacity, size_pct=size_pct, pos_x=pos_x, pos_y=pos_y)
+        self.pill.idle_overlay.preview(
+            color_hex, opacity, size_pct=size_pct, pos_x=pos_x, pos_y=pos_y
+        )
 
     def threshold_seconds(self) -> float:
         return float(self.pill.config_service.config.idle_flash_seconds)
 
     def effective_idle_seconds(self) -> Optional[float]:
-        if self.pill.simulate == 'idle':
+        if self.pill.simulate == "idle":
             return self.threshold_seconds() + 5.0
         if self.pill.simulate is not None:
             return 0.0
@@ -51,14 +54,21 @@ class IdleFlashCoordinator:
         cfg = self.pill.config_service.config
         if not cfg.idle_flash_enabled or locked_now:
             return False
-        if self.pill.simulate != 'idle' and cfg.silence_idle_on_off_days and is_date_skipped(
-            campus_today(),
-            cfg.off_weekdays,
-            cfg.skipped_dates,
-            cfg.unskipped_dates,
+        if (
+            self.pill.simulate != "idle"
+            and cfg.silence_idle_on_off_days
+            and is_date_skipped(
+                campus_today(),
+                cfg.off_weekdays,
+                cfg.skipped_dates,
+                cfg.unskipped_dates,
+            )
         ):
             return False
-        if self.pill._x11_monitor is not None and self.pill._x11_monitor.screensaver_active:
+        if (
+            self.pill._x11_monitor is not None
+            and self.pill._x11_monitor.screensaver_active
+        ):
             return False
         if self.pill._hidden_by_env and not cfg.idle_overlay_enabled:
             return False
@@ -69,18 +79,22 @@ class IdleFlashCoordinator:
         ctx = self.pill.pill.get_style_context()
         cfg = self.pill.config_service.config
         if not self.flashing:
-            ctx.remove_class('idle-warning')
-            ctx.remove_class('idle-flash-on')
-            self.pill.ring_widget.set_state(self.pill._ring_base_fraction, self.pill._ring_base_state)
+            ctx.remove_class("idle-warning")
+            ctx.remove_class("idle-flash-on")
+            self.pill.ring_widget.set_state(
+                self.pill._ring_base_fraction, self.pill._ring_base_state
+            )
             self.pill.idle_overlay.hide_flash()
             return
-        ctx.add_class('idle-warning')
+        ctx.add_class("idle-warning")
         if self.phase:
-            ctx.add_class('idle-flash-on')
-            self.pill.ring_widget.set_state(self.pill._ring_base_fraction, 'alert_bright')
+            ctx.add_class("idle-flash-on")
+            self.pill.ring_widget.set_state(
+                self.pill._ring_base_fraction, "alert_bright"
+            )
         else:
-            ctx.remove_class('idle-flash-on')
-            self.pill.ring_widget.set_state(self.pill._ring_base_fraction, 'alert')
+            ctx.remove_class("idle-flash-on")
+            self.pill.ring_widget.set_state(self.pill._ring_base_fraction, "alert")
 
         if cfg.idle_overlay_enabled:
             self.pill.idle_overlay.show_flash(
@@ -95,14 +109,16 @@ class IdleFlashCoordinator:
             self.pill.idle_overlay.hide_flash()
 
     def maybe_play_sound(self) -> None:
-        if self.pill.simulate == 'idle':
+        if self.pill.simulate == "idle":
             return
         cfg = self.pill.config_service.config
         if not cfg.sound_enabled:
             return
         now_mono = time.monotonic()
         if (now_mono - self.last_sound_mono) >= IDLE_SOUND_REPEAT_SECONDS:
-            if self.pill.sound_service.play_alert(cfg.sound_enabled, cfg.sound_volume, kind=cfg.sound_preset):
+            if self.pill.sound_service.play_alert(
+                cfg.sound_enabled, cfg.sound_volume, kind=cfg.sound_preset
+            ):
                 self.last_sound_mono = now_mono
 
     def start(self) -> None:
@@ -131,7 +147,9 @@ class IdleFlashCoordinator:
             self.flash_source_id = None
             return False
         local = self.pill._current_local_for_ui()
-        locked_now = bool(local and local.current_session and local.current_session.locked_now)
+        locked_now = bool(
+            local and local.current_session and local.current_session.locked_now
+        )
         if not self.should_flash(locked_now):
             self.flash_source_id = None
             self.stop()
@@ -143,5 +161,5 @@ class IdleFlashCoordinator:
 
     def on_user_activity(self) -> None:
         self.pill._idle_monitor.record_activity()
-        if self.flashing and self.pill.simulate != 'idle':
+        if self.flashing and self.pill.simulate != "idle":
             self.stop()

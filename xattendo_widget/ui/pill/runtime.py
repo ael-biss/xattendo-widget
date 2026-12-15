@@ -114,7 +114,9 @@ def compute_pill_tick_state(
 ) -> PillTickViewModel:
     """Compute pure pill presentation state from local snapshot, linked accounts, and config."""
     lang = cfg.language
-    today_net, _today_gross, _today_locked = compute_effective_today_metrics(local, linked)
+    today_net, _today_gross, _today_locked = compute_effective_today_metrics(
+        local, linked
+    )
     daily = calculate_daily_average_target(
         local,
         linked,
@@ -140,24 +142,44 @@ def compute_pill_tick_state(
 
     locked_now = bool(local.current_session and local.current_session.locked_now)
     if daily.is_off_day:
-        ring_fraction, ring_state, style_class, name_text = 1.0, 'off', 'off-day-mode', tr(lang, 'pill_off')
+        ring_fraction, ring_state, style_class, name_text = (
+            1.0,
+            "off",
+            "off-day-mode",
+            tr(lang, "pill_off"),
+        )
     elif daily.done:
-        ring_fraction, ring_state, style_class, name_text = 1.0, 'done', 'goal-reached', tr(lang, 'pill_done')
+        ring_fraction, ring_state, style_class, name_text = (
+            1.0,
+            "done",
+            "goal-reached",
+            tr(lang, "pill_done"),
+        )
     elif locked_now:
-        ring_fraction, ring_state, style_class, name_text = daily.fraction, 'locked', 'locked-mode', tr(lang, 'pill_locked')
+        ring_fraction, ring_state, style_class, name_text = (
+            daily.fraction,
+            "locked",
+            "locked-mode",
+            tr(lang, "pill_locked"),
+        )
     else:
-        ring_fraction, ring_state, style_class, name_text = daily.fraction, 'active', None, None
+        ring_fraction, ring_state, style_class, name_text = (
+            daily.fraction,
+            "active",
+            None,
+            None,
+        )
 
-    if cfg.pill_display_mode == 'hours':
+    if cfg.pill_display_mode == "hours":
         time_text = format_compact_hours(today_net)
-    elif cfg.pill_display_mode == 'period_pct':
-        time_text = f'{pct:.0f}%'
+    elif cfg.pill_display_mode == "period_pct":
+        time_text = f"{pct:.0f}%"
     else:
         time_text = format_hms(today_net)
 
     next_done_at = daily_done_at_str
     if not daily.is_off_day and was_daily_done is False and daily.done:
-        next_done_at = now_clock_str or campus_now().strftime('%H:%M')
+        next_done_at = now_clock_str or campus_now().strftime("%H:%M")
     elif not daily.done or daily.is_off_day:
         next_done_at = None
     next_was_done = daily.done if not daily.is_off_day else None
@@ -166,23 +188,28 @@ def compute_pill_tick_state(
     tooltip_text: Optional[str] = None
     update_required = pending_update is not None
     if pending_update is not None:
-        ver_clean = pending_update.version.lstrip('vV')
-        eta_text = tr(lang, 'pill_update_badge', version=f'v{ver_clean}')
-        tooltip_text = tr(lang, 'notif_force_update_body', version=f'v{ver_clean}')
+        ver_clean = pending_update.version.lstrip("vV")
+        eta_text = tr(lang, "pill_update_badge", version=f"v{ver_clean}")
+        tooltip_text = tr(lang, "notif_force_update_body", version=f"v{ver_clean}")
     elif daily.is_off_day:
-        tooltip_text = tr(lang, 'pace_off_day_text')
-    elif cfg.show_pill_eta and not daily.done and not locked_now and daily.daily_target_seconds > 0:
+        tooltip_text = tr(lang, "pace_off_day_text")
+    elif (
+        cfg.show_pill_eta
+        and not daily.done
+        and not locked_now
+        and daily.daily_target_seconds > 0
+    ):
         eta_str = format_eta_clock(local.now_ts, daily.remaining_today_seconds)
-        eta_text = f'→ {eta_str}'
+        eta_text = f"→ {eta_str}"
         tooltip_text = (
             f"{format_compact_hours(today_net)} / {format_compact_hours(daily.daily_target_seconds)}"
             f" · {tr(lang, 'goal_eta_badge', eta=eta_str)}"
         )
     elif cfg.show_pill_eta and daily.done and next_done_at:
-        eta_text = f'✓ {next_done_at}'
-        tooltip_text = tr(lang, 'pace_done_at_text', time=next_done_at)
+        eta_text = f"✓ {next_done_at}"
+        tooltip_text = tr(lang, "pace_done_at_text", time=next_done_at)
     elif daily.done:
-        tooltip_text = tr(lang, 'pace_done_text')
+        tooltip_text = tr(lang, "pace_done_text")
     elif daily.daily_target_seconds > 0:
         eta_str = format_eta_clock(local.now_ts, daily.remaining_today_seconds)
         tooltip_text = (
@@ -217,7 +244,9 @@ def run_pill_tick(pill) -> bool:
         if pill._raw_dragging and pill._x11_monitor:
             ptr = pill._x11_monitor.query_pointer()
             if ptr is not None:
-                expected_mask = BUTTON1_MASK if pill._raw_drag_button == 1 else BUTTON2_MASK
+                expected_mask = (
+                    BUTTON1_MASK if pill._raw_drag_button == 1 else BUTTON2_MASK
+                )
                 if (ptr[2] & expected_mask) == 0:
                     pill._finish_raw_drag(pill._raw_drag_button)
 
@@ -259,12 +288,12 @@ def run_pill_tick(pill) -> bool:
     pill._ring_base_state = vm.ring_state
 
     ctx = pill.pill.get_style_context()
-    for cls_name in ('goal-reached', 'locked-mode', 'off-day-mode', 'update-required'):
+    for cls_name in ("goal-reached", "locked-mode", "off-day-mode", "update-required"):
         ctx.remove_class(cls_name)
     if vm.style_class:
         ctx.add_class(vm.style_class)
     if vm.update_required:
-        ctx.add_class('update-required')
+        ctx.add_class("update-required")
 
     pill.ring_widget.set_state(vm.ring_fraction, vm.ring_state)
     if vm.name_text is not None:
@@ -284,19 +313,25 @@ def run_pill_tick(pill) -> bool:
     if vm.tooltip_text is not None:
         pill.pill.set_tooltip_text(vm.tooltip_text)
 
-    pill._check_notifications(vm.daily, vm.today_net, vm.period_net, vm.target_hours, vm.period_start)
+    pill._check_notifications(
+        vm.daily, vm.today_net, vm.period_net, vm.target_hours, vm.period_start
+    )
 
     if pill._should_idle_flash(vm.locked_now):
         idle_sec = pill._get_effective_idle_seconds()
         pill._start_idle_flash()
         pill._apply_idle_flash_visuals()
         if idle_sec is not None:
-            pill.pill.set_tooltip_text(tr(cfg.language, 'idle_flash_tooltip', idle=format_hms(idle_sec)))
+            pill.pill.set_tooltip_text(
+                tr(cfg.language, "idle_flash_tooltip", idle=format_hms(idle_sec))
+            )
     else:
         pill._stop_idle_flash()
 
     if pill.popup_win.get_visible():
-        pill.popup_win.update_content(local, pill.linked_state, daily_done_at=pill._daily_done_at_str)
+        pill.popup_win.update_content(
+            local, pill.linked_state, daily_done_at=pill._daily_done_at_str
+        )
     if pill.history_win.get_visible():
         pill.history_win.update_data(local, pill.linked_state)
 

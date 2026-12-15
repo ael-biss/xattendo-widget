@@ -5,7 +5,9 @@ import math
 import cairo
 
 
-def _rounded_rect(ctx: cairo.Context, x: float, y: float, w: float, h: float, r: float) -> None:
+def _rounded_rect(
+    ctx: cairo.Context, x: float, y: float, w: float, h: float, r: float
+) -> None:
     r = min(r, w / 2.0, h / 2.0)
     if r <= 0 or w <= 0 or h <= 0:
         return

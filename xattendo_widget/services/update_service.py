@@ -40,8 +40,8 @@ class UpdateService:
         sse_url: str = UPDATE_SSE_URL,
         sse_cooldown_seconds: float = UPDATE_SSE_CHECK_COOLDOWN_SECONDS,
     ) -> None:
-        self.manifest_url = (manifest_url or '').strip()
-        self.sse_url = (sse_url or '').strip()
+        self.manifest_url = (manifest_url or "").strip()
+        self.sse_url = (sse_url or "").strip()
         self._sse_cooldown = max(1.0, float(sse_cooldown_seconds))
         self.latest_info: Optional[UpdateInfo] = None
 
@@ -68,7 +68,7 @@ class UpdateService:
         Calls on_result(remote_version, download_url, error_message).
         """
         if not self.is_configured:
-            on_result(None, None, 'Update URL not configured')
+            on_result(None, None, "Update URL not configured")
             return
 
         def worker() -> None:
@@ -100,7 +100,7 @@ class UpdateService:
                 target=self._sse_loop,
                 args=(on_result,),
                 daemon=True,
-                name='xattendo-update-sse',
+                name="xattendo-update-sse",
             )
             self._sse_thread = thread
             thread.start()
@@ -130,9 +130,9 @@ class UpdateService:
                 req = urllib.request.Request(
                     self.sse_url,
                     headers={
-                        'Accept': 'text/event-stream',
-                        'Cache-Control': 'no-cache',
-                        'User-Agent': f'XattendoDesktopWidget/{__version__}',
+                        "Accept": "text/event-stream",
+                        "Cache-Control": "no-cache",
+                        "User-Agent": f"XattendoDesktopWidget/{__version__}",
                     },
                 )
                 resp = urllib.request.urlopen(req, timeout=65)
@@ -170,7 +170,7 @@ class UpdateService:
     ) -> bool:
         """Parse an SSE stream and trigger a rate-limited verified check on relevant events."""
         saw_valid_line = False
-        event_type = 'message'
+        event_type = "message"
         data_lines: List[str] = []
 
         while not self._sse_stop.is_set():
@@ -178,33 +178,39 @@ class UpdateService:
             if not raw_line:
                 break
             if isinstance(raw_line, bytes):
-                line = raw_line.decode('utf-8', errors='replace')
+                line = raw_line.decode("utf-8", errors="replace")
             else:
                 line = str(raw_line)
-            line = line.rstrip('\r\n')
+            line = line.rstrip("\r\n")
 
-            if line == '':
+            if line == "":
                 if data_lines:
-                    data_str = '\n'.join(data_lines)
-                    if should_trigger_update_from_sse(event_type, data_str, current_version=current_version):
+                    data_str = "\n".join(data_lines)
+                    if should_trigger_update_from_sse(
+                        event_type, data_str, current_version=current_version
+                    ):
                         now_mono = time.monotonic()
-                        if self._last_sse_check_mono is None or (now_mono - self._last_sse_check_mono) >= self._sse_cooldown:
+                        if (
+                            self._last_sse_check_mono is None
+                            or (now_mono - self._last_sse_check_mono)
+                            >= self._sse_cooldown
+                        ):
                             self._last_sse_check_mono = now_mono
                             self.check_async(on_result)
-                    event_type = 'message'
+                    event_type = "message"
                     data_lines.clear()
                 continue
 
-            if line.startswith(':'):
+            if line.startswith(":"):
                 saw_valid_line = True
                 continue
-            if line.startswith('event:'):
+            if line.startswith("event:"):
                 saw_valid_line = True
-                event_type = line[6:].strip() or 'message'
+                event_type = line[6:].strip() or "message"
                 continue
-            if line.startswith('data:'):
+            if line.startswith("data:"):
                 saw_valid_line = True
-                data_lines.append(line[5:].lstrip(' '))
+                data_lines.append(line[5:].lstrip(" "))
 
         return saw_valid_line
 
@@ -214,27 +220,28 @@ class UpdateService:
         on_complete: Callable[[bool, str], None],
     ) -> None:
         """Download new .pyz bundle, verify it, replace ~/.local/bin/xattendo-widget atomically."""
+
         def worker() -> None:
-            tmp_path = INSTALL_BIN_PATH + '.tmp'
+            tmp_path = INSTALL_BIN_PATH + ".tmp"
             try:
                 os.makedirs(os.path.dirname(INSTALL_BIN_PATH), exist_ok=True)
                 req = urllib.request.Request(
                     download_url,
-                    headers={'User-Agent': f'XattendoDesktopWidget/{__version__}'},
+                    headers={"User-Agent": f"XattendoDesktopWidget/{__version__}"},
                 )
                 with urllib.request.urlopen(req, timeout=20) as resp:
                     payload = resp.read()
 
-                with open(tmp_path, 'wb') as f:
+                with open(tmp_path, "wb") as f:
                     f.write(payload)
 
                 if not zipfile.is_zipfile(tmp_path):
-                    raise ValueError('Downloaded file is not a valid widget bundle.')
+                    raise ValueError("Downloaded file is not a valid widget bundle.")
 
-                with zipfile.ZipFile(tmp_path, 'r') as zf:
+                with zipfile.ZipFile(tmp_path, "r") as zf:
                     names = zf.namelist()
-                    if '__main__.py' not in names and '__main__.pyc' not in names:
-                        raise ValueError('Bundle is missing entrypoint.')
+                    if "__main__.py" not in names and "__main__.pyc" not in names:
+                        raise ValueError("Bundle is missing entrypoint.")
 
                 os.chmod(tmp_path, 0o755)
                 os.replace(tmp_path, INSTALL_BIN_PATH)
@@ -262,20 +269,20 @@ class UpdateService:
         local_version: str = __version__,
     ) -> Optional[UpdateInfo]:
         """Check latest release tag via non-rate-limited GitHub /releases/latest HEAD redirect."""
-        latest_url = f'https://github.com/{repo_slug}/releases/latest'
+        latest_url = f"https://github.com/{repo_slug}/releases/latest"
         opener = urllib.request.build_opener(_NoRedirectHandler())
         req = urllib.request.Request(
             latest_url,
-            method='HEAD',
-            headers={'User-Agent': f'XattendoDesktopWidget/{__version__}'},
+            method="HEAD",
+            headers={"User-Agent": f"XattendoDesktopWidget/{__version__}"},
         )
-        location = ''
+        location = ""
         try:
             with opener.open(req, timeout=10) as resp:
-                location = str(resp.headers.get('Location') or resp.geturl() or '')
+                location = str(resp.headers.get("Location") or resp.geturl() or "")
         except urllib.error.HTTPError as exc:
             if exc.code in (301, 302, 303, 307, 308):
-                location = str(exc.headers.get('Location') or '')
+                location = str(exc.headers.get("Location") or "")
             else:
                 raise
 
@@ -283,7 +290,7 @@ class UpdateService:
         if not tag:
             return None
 
-        download_url = f'https://github.com/{repo_slug}/releases/download/{tag}/xattendo-widget.pyz'
+        download_url = f"https://github.com/{repo_slug}/releases/download/{tag}/xattendo-widget.pyz"
         if not is_newer_version(tag, local_version):
             return UpdateInfo(version=tag, download_url=download_url)
 
@@ -293,19 +300,21 @@ class UpdateService:
             api_req = urllib.request.Request(
                 tag_api,
                 headers={
-                    'User-Agent': f'XattendoDesktopWidget/{__version__}',
-                    'Accept': 'application/vnd.github+json, application/json',
+                    "User-Agent": f"XattendoDesktopWidget/{__version__}",
+                    "Accept": "application/vnd.github+json, application/json",
                 },
             )
             with urllib.request.urlopen(api_req, timeout=4) as resp:
-                data = json.loads(resp.read().decode('utf-8'))
+                data = json.loads(resp.read().decode("utf-8"))
             enriched = parse_update_manifest(data)
             if enriched is not None:
                 return enriched
         except Exception:
             pass
 
-        return UpdateInfo(version=tag, download_url=download_url, notes='', mandatory=True)
+        return UpdateInfo(
+            version=tag, download_url=download_url, notes="", mandatory=True
+        )
 
     def _fetch_manifest_info(self) -> Optional[UpdateInfo]:
         repo_slug = extract_github_repo_slug(self.manifest_url)
@@ -315,18 +324,18 @@ class UpdateService:
                 if info is not None:
                     return info
             except Exception:
-                if 'api.github.com' not in self.manifest_url.lower():
+                if "api.github.com" not in self.manifest_url.lower():
                     raise
 
         req = urllib.request.Request(
             self.manifest_url,
             headers={
-                'User-Agent': f'XattendoDesktopWidget/{__version__}',
-                'Accept': 'application/vnd.github+json, application/json',
+                "User-Agent": f"XattendoDesktopWidget/{__version__}",
+                "Accept": "application/vnd.github+json, application/json",
             },
         )
         with urllib.request.urlopen(req, timeout=10) as resp:
-            data = json.loads(resp.read().decode('utf-8'))
+            data = json.loads(resp.read().decode("utf-8"))
 
         return parse_update_manifest(data)
 

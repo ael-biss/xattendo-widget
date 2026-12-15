@@ -6,11 +6,16 @@ import time
 from typing import Callable, Optional, Set, Tuple
 
 import gi
-gi.require_version('Gtk', '3.0')
+
+gi.require_version("Gtk", "3.0")
 from gi.repository import GLib
 
 from xattendo_widget.constants import UPDATE_UNLOCK_CHECK_COOLDOWN_SECONDS
-from xattendo_widget.core.calculator import campus_today, format_compact_hours, resolve_period_bounds
+from xattendo_widget.core.calculator import (
+    campus_today,
+    format_compact_hours,
+    resolve_period_bounds,
+)
 from xattendo_widget.i18n import tr
 from xattendo_widget.models import DailyTargetProgress, LinkedAccountsState, UserConfig
 from xattendo_widget.services.update_service import UpdateInfo
@@ -20,7 +25,9 @@ class NotificationEvaluator:
     """Evaluates daily and period goal milestones with event-key deduplication."""
 
     def __init__(self, triggered_events: Optional[Set[str]] = None) -> None:
-        self.triggered_events: Set[str] = triggered_events if triggered_events is not None else set()
+        self.triggered_events: Set[str] = (
+            triggered_events if triggered_events is not None else set()
+        )
 
     def evaluate(
         self,
@@ -40,13 +47,13 @@ class NotificationEvaluator:
         if not daily.is_off_day and daily.daily_target_seconds > 0:
             daily_target_str = format_compact_hours(daily.daily_target_seconds)
             if daily.done and cfg.goal_reached_notify:
-                key = f'{t_iso}-daily-done'
+                key = f"{t_iso}-daily-done"
                 if key not in self.triggered_events:
                     self.triggered_events.add(key)
                     if daily_done_at_str:
                         body = tr(
                             lang,
-                            'notif_daily_done_body_at',
+                            "notif_daily_done_body_at",
                             target=daily_target_str,
                             time=daily_done_at_str,
                             logged=format_compact_hours(today_net),
@@ -54,20 +61,29 @@ class NotificationEvaluator:
                     else:
                         body = tr(
                             lang,
-                            'notif_daily_done_body',
+                            "notif_daily_done_body",
                             target=daily_target_str,
                             logged=format_compact_hours(today_net),
                         )
-                    notify_fn(tr(lang, 'notif_daily_done_title'), body, cfg.notifications_enabled)
+                    notify_fn(
+                        tr(lang, "notif_daily_done_title"),
+                        body,
+                        cfg.notifications_enabled,
+                    )
             elif not daily.done and cfg.almost_goal_enabled:
                 rem_daily_min = math.ceil(daily.remaining_today_seconds / 60.0)
                 if 0 < rem_daily_min <= cfg.almost_goal_minutes:
-                    key = f'{t_iso}-daily-almost'
+                    key = f"{t_iso}-daily-almost"
                     if key not in self.triggered_events:
                         self.triggered_events.add(key)
                         notify_fn(
-                            tr(lang, 'notif_daily_almost_title'),
-                            tr(lang, 'notif_daily_almost_body', minutes=rem_daily_min, target=daily_target_str),
+                            tr(lang, "notif_daily_almost_title"),
+                            tr(
+                                lang,
+                                "notif_daily_almost_body",
+                                minutes=rem_daily_min,
+                                target=daily_target_str,
+                            ),
                             cfg.notifications_enabled,
                         )
 
@@ -76,12 +92,17 @@ class NotificationEvaluator:
         period_key = p_start or t_iso
 
         if rem_min == 0 and cfg.goal_reached_notify:
-            key = f'{period_key}-goal-reached'
+            key = f"{period_key}-goal-reached"
             if key not in self.triggered_events:
                 self.triggered_events.add(key)
                 notify_fn(
-                    tr(lang, 'notif_goal_title'),
-                    tr(lang, 'notif_goal_body', goal=goal_str, logged=format_compact_hours(p_net)),
+                    tr(lang, "notif_goal_title"),
+                    tr(
+                        lang,
+                        "notif_goal_body",
+                        goal=goal_str,
+                        logged=format_compact_hours(p_net),
+                    ),
                     cfg.notifications_enabled,
                 )
 
@@ -98,7 +119,9 @@ class SyncUpdateScheduler:
             self.pill._sync_source_id = None
         if not self.pill.simulate:
             interval = max(30, self.pill.config_service.config.refresh_interval_seconds)
-            self.pill._sync_source_id = GLib.timeout_add_seconds(interval, self.on_sync_timer)
+            self.pill._sync_source_id = GLib.timeout_add_seconds(
+                interval, self.on_sync_timer
+            )
 
     def on_sync_timer(self) -> bool:
         self.sync_accounts()
@@ -135,21 +158,26 @@ class SyncUpdateScheduler:
             cached_period_end=cfg.cached_period_end,
         )
 
-    def on_accounts_synced(self, state: LinkedAccountsState, gen: Optional[int] = None) -> bool:
+    def on_accounts_synced(
+        self, state: LinkedAccountsState, gen: Optional[int] = None
+    ) -> bool:
         if gen is not None and gen != self.pill._sync_gen:
             return False
         self.pill._syncing = False
         self.pill.linked_state = state
         if state.attendo_linked and state.current_period is not None:
             cp = state.current_period
-            s_str = (cp.start or '')[:10]
-            e_str = (cp.end or '')[:10]
+            s_str = (cp.start or "")[:10]
+            e_str = (cp.end or "")[:10]
             if len(s_str) == 10 and len(e_str) == 10:
                 try:
                     datetime.date.fromisoformat(s_str)
                     datetime.date.fromisoformat(e_str)
                     cfg = self.pill.config_service.config
-                    if cfg.cached_period_start != s_str or cfg.cached_period_end != e_str:
+                    if (
+                        cfg.cached_period_start != s_str
+                        or cfg.cached_period_end != e_str
+                    ):
                         cfg.cached_period_start = s_str
                         cfg.cached_period_end = e_str
                         self.pill.config_service.save(notify=False)
@@ -221,20 +249,22 @@ class SyncUpdateScheduler:
             lang = self.pill.config_service.config.language
             if info.mandatory:
                 self.pill.system_service.notify(
-                    tr(lang, 'notif_force_update_title'),
-                    tr(lang, 'notif_force_update_body', version=info.version),
+                    tr(lang, "notif_force_update_title"),
+                    tr(lang, "notif_force_update_body", version=info.version),
                     self.pill.config_service.config.notifications_enabled,
                 )
                 if not self.pill.simulate and not self.pill.popup_win.get_visible():
                     self.pill.history_win.hide()
                     self.pill.onboarding_win.hide()
                     self.pill.popup_win.toggle_near(
-                        self.pill, self.pill._current_local_for_ui(), self.pill.linked_state
+                        self.pill,
+                        self.pill._current_local_for_ui(),
+                        self.pill.linked_state,
                     )
             else:
                 self.pill.system_service.notify(
-                    tr(lang, 'notif_update_title'),
-                    tr(lang, 'notif_update_body', version=info.version),
+                    tr(lang, "notif_update_title"),
+                    tr(lang, "notif_update_body", version=info.version),
                     self.pill.config_service.config.notifications_enabled,
                 )
 

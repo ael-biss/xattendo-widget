@@ -3,11 +3,16 @@
 from typing import Callable, Dict, List, Optional, Set, Tuple
 
 import gi
-gi.require_version('Gtk', '3.0')
+
+gi.require_version("Gtk", "3.0")
 from gi.repository import Gtk
 
 from xattendo_widget.i18n import normalize_lang, tr
-from xattendo_widget.models import LinkedAccountsState, LocalTrackerSnapshot, PeriodGoalsPlan
+from xattendo_widget.models import (
+    LinkedAccountsState,
+    LocalTrackerSnapshot,
+    PeriodGoalsPlan,
+)
 from xattendo_widget.services.config_service import ConfigService
 from xattendo_widget.services.update_service import UpdateService
 from xattendo_widget.ui.settings import (
@@ -42,7 +47,9 @@ class SettingsPanel(Gtk.Box):
         is_child_modal_open: Optional[Callable[[], bool]] = None,
         on_open_guide: Optional[Callable[[], None]] = None,
         on_clear_cookies_and_sync: Optional[Callable[[], None]] = None,
-        on_preview_idle_overlay: Optional[Callable[[str, float, int, float, float], None]] = None,
+        on_preview_idle_overlay: Optional[
+            Callable[[str, float, int, float, float], None]
+        ] = None,
         on_test_sound: Optional[Callable[[int, str], None]] = None,
         on_close_panel: Optional[Callable[[], None]] = None,
         on_hide_host: Optional[Callable[[], None]] = None,
@@ -70,7 +77,7 @@ class SettingsPanel(Gtk.Box):
 
         chrome.init_panel_state(self)
         chrome.build_settings_chrome(self)
-        self._switch_tab('general')
+        self._switch_tab("general")
         self._sync_from_config()
 
     def _get_parent_window(self) -> Optional[Gtk.Window]:
@@ -96,13 +103,18 @@ class SettingsPanel(Gtk.Box):
         for tid, btn in self._tab_buttons.items():
             ctx = btn.get_style_context()
             if tid == tab_id:
-                ctx.add_class('active')
+                ctx.add_class("active")
             else:
-                ctx.remove_class('active')
-        self.header_sub_lbl.set_text(tr(self._lang(), f'settings_sub_{tab_id}'))
+                ctx.remove_class("active")
+        self.header_sub_lbl.set_text(tr(self._lang(), f"settings_sub_{tab_id}"))
 
     @staticmethod
-    def _set_disclosure_open(btn: Gtk.Button, chevron_lbl: Gtk.Label, revealer: Gtk.Revealer, open_state: bool) -> None:
+    def _set_disclosure_open(
+        btn: Gtk.Button,
+        chevron_lbl: Gtk.Label,
+        revealer: Gtk.Revealer,
+        open_state: bool,
+    ) -> None:
         controls.set_disclosure_open(btn, chevron_lbl, revealer, open_state)
 
     def _build_disclosure_row(
@@ -110,10 +122,14 @@ class SettingsPanel(Gtk.Box):
         content: Gtk.Widget,
         on_toggled: Optional[Callable[[bool], None]] = None,
     ) -> Tuple[Gtk.Box, Gtk.Button, Gtk.Label, Gtk.Label, Gtk.Label, Gtk.Revealer]:
-        return controls.build_disclosure_row(self._disclosures, content, on_toggled=on_toggled)
+        return controls.build_disclosure_row(
+            self._disclosures, content, on_toggled=on_toggled
+        )
 
     @staticmethod
-    def _style_segmented_buttons(mapping: Dict[object, Gtk.Button], active_key: object) -> None:
+    def _style_segmented_buttons(
+        mapping: Dict[object, Gtk.Button], active_key: object
+    ) -> None:
         controls.style_segmented_buttons(mapping, active_key)
 
     # ------------------------------------------------------------------
@@ -197,14 +213,20 @@ class SettingsPanel(Gtk.Box):
     def _on_selected_day_target_changed(self, minutes: int) -> None:
         goals_actions.on_selected_day_target_changed(self, minutes)
 
-    def _format_off_limit_message(self, reason: str, req_days: int, hours_val: float) -> str:
+    def _format_off_limit_message(
+        self, reason: str, req_days: int, hours_val: float
+    ) -> str:
         return goals_actions.format_off_limit_message(self, reason, req_days, hours_val)
 
     def _current_today_net_sec(self) -> float:
         return goals_actions.current_today_net_sec(self)
 
-    def _check_can_add_off_day(self, add_weekday: Optional[int] = None, add_skipped_date: Optional[str] = None) -> bool:
-        return goals_actions.check_can_add_off_day(self, add_weekday=add_weekday, add_skipped_date=add_skipped_date)
+    def _check_can_add_off_day(
+        self, add_weekday: Optional[int] = None, add_skipped_date: Optional[str] = None
+    ) -> bool:
+        return goals_actions.check_can_add_off_day(
+            self, add_weekday=add_weekday, add_skipped_date=add_skipped_date
+        )
 
     def _on_weekly_off_btn_clicked(self, wd: int) -> None:
         goals_actions.on_weekly_off_btn_clicked(self, wd)
@@ -294,10 +316,14 @@ class SettingsPanel(Gtk.Box):
     def update_linked_status(self, linked: Optional[LinkedAccountsState]) -> None:
         general_accounts.update_linked_status(self, linked)
 
-    def _repopulate_refresh_combo(self, lang: str, selected_id: Optional[str] = None) -> None:
+    def _repopulate_refresh_combo(
+        self, lang: str, selected_id: Optional[str] = None
+    ) -> None:
         general_display.repopulate_refresh_combo(self, lang, selected_id)
 
-    def _repopulate_sound_combo(self, lang: str, selected_id: Optional[str] = None) -> None:
+    def _repopulate_sound_combo(
+        self, lang: str, selected_id: Optional[str] = None
+    ) -> None:
         alerts_tab.repopulate_sound_combo(self, lang, selected_id)
 
     def apply_language(self, lang: str) -> None:
@@ -341,7 +367,9 @@ class SettingsPanel(Gtk.Box):
     def sync_captured_credentials(self) -> None:
         """Kept as a no-op hook for PillWindow credential capture callbacks."""
 
-    def set_available_update(self, version: Optional[str], download_url: str = '') -> None:
+    def set_available_update(
+        self, version: Optional[str], download_url: str = ""
+    ) -> None:
         about_tab.set_available_update(self, version, download_url)
 
     @property
@@ -349,7 +377,11 @@ class SettingsPanel(Gtk.Box):
         return (
             self._color_dialog_open
             or self._date_dialog_open
-            or (bool(self._is_child_modal_open()) if self._is_child_modal_open else False)
+            or (
+                bool(self._is_child_modal_open())
+                if self._is_child_modal_open
+                else False
+            )
         )
 
     def sync_and_reset(

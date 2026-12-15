@@ -47,8 +47,8 @@ def resolve_period_bounds(
     now_dt: Optional[datetime.datetime] = None,
     linked: Optional[LinkedAccountsState] = None,
     period_start_weekday: Optional[int] = None,
-    cached_period_start: str = '',
-    cached_period_end: str = '',
+    cached_period_start: str = "",
+    cached_period_end: str = "",
 ) -> Tuple[datetime.date, datetime.date]:
     """Resolve the user's active 7-day Attendo period bounds without hardcoding a global weekday."""
     cur_dt = campus_now(now_dt)
@@ -68,7 +68,11 @@ def resolve_period_bounds(
                     next_start += datetime.timedelta(days=7)
                 return (next_start, next_start + datetime.timedelta(days=6))
 
-    if period_start_weekday is not None and not isinstance(period_start_weekday, bool) and 0 <= period_start_weekday <= 6:
+    if (
+        period_start_weekday is not None
+        and not isinstance(period_start_weekday, bool)
+        and 0 <= period_start_weekday <= 6
+    ):
         return attendo_period_bounds(cur_dt, start_weekday=period_start_weekday)
 
     cs = _parse_iso_date_prefix(cached_period_start)
@@ -101,7 +105,9 @@ def calculate_goal_progress(
             reached=False,
         )
 
-    required = max(0.0, float(daily_target_seconds) - ATTENDANCE_ROUNDING_OFFSET_SECONDS)
+    required = max(
+        0.0, float(daily_target_seconds) - ATTENDANCE_ROUNDING_OFFSET_SECONDS
+    )
     if logged_seconds is None:
         return GoalProgress(
             target_seconds=float(daily_target_seconds),
@@ -137,7 +143,9 @@ def calculate_expected_recorded_hours(logged_seconds: Optional[float]) -> Option
     """Compute expected integer recorded hours under the 35-minute rounding rule."""
     if logged_seconds is None or logged_seconds < 0:
         return None
-    return math.floor((float(logged_seconds) + ATTENDANCE_ROUNDING_OFFSET_SECONDS) / 3600.0)
+    return math.floor(
+        (float(logged_seconds) + ATTENDANCE_ROUNDING_OFFSET_SECONDS) / 3600.0
+    )
 
 
 def clip_and_merge_intervals(
@@ -169,7 +177,12 @@ def resolve_effective_period_target(
 ) -> Tuple[float, float]:
     """Return (effective_target_hours, attendo_min_hours) enforcing >= 30h hard floor."""
     attendo_min = float(MIN_PERIOD_TARGET_HOURS)
-    if linked and linked.attendo_linked and linked.target_hours and linked.target_hours > 0:
+    if (
+        linked
+        and linked.attendo_linked
+        and linked.target_hours
+        and linked.target_hours > 0
+    ):
         attendo_min = max(attendo_min, float(linked.target_hours))
     try:
         raw_user = float(user_period_target_hours or DEFAULT_PERIOD_TARGET_HOURS)
@@ -184,8 +197,8 @@ def merge_period_progress(
     local_today_sec: float,
     linked: Optional[LinkedAccountsState],
     fallback_target_hours: float = DEFAULT_PERIOD_TARGET_HOURS,
-    default_start: str = '',
-    default_end: str = '',
+    default_start: str = "",
+    default_end: str = "",
     today_iso: Optional[str] = None,
 ) -> Tuple[float, float, str, str, float, float]:
     """Fuse local session period seconds with linked Attendo period data.
@@ -193,7 +206,9 @@ def merge_period_progress(
     Returns (period_net_sec, target_hours, start_str, end_str, pct, left_hours).
     """
     t_iso = today_iso or formatting.campus_today().isoformat()
-    target_h, _attendo_min = resolve_effective_period_target(fallback_target_hours, linked)
+    target_h, _attendo_min = resolve_effective_period_target(
+        fallback_target_hours, linked
+    )
     start_str = default_start
     end_str = default_end
     net_sec = max(0.0, float(local_period_sec))
@@ -238,7 +253,9 @@ def compute_effective_today_metrics(
     )
 
     gross = max(0.0, float(local.today.gross_seconds))
-    has_intra = bool(linked and linked.intra_linked and linked.intra_today_seconds is not None)
+    has_intra = bool(
+        linked and linked.intra_linked and linked.intra_today_seconds is not None
+    )
     if has_intra and linked is not None and linked.intra_today_seconds is not None:
         gross = max(gross, float(linked.intra_today_seconds) + elapsed_since_sync)
     elif linked and linked.attendo_linked and linked.attendo_live_seconds is not None:
@@ -255,6 +272,7 @@ def compute_effective_today_metrics(
         gross = max(gross, net + locked)
 
     return (net, gross, locked)
+
 
 def compute_current_period_day(
     local: LocalTrackerSnapshot,
@@ -283,9 +301,13 @@ def compute_current_period_day(
         p_start = (
             datetime.date.fromisoformat(local.period_start[:10])
             if local.period_start
-            else attendo_period_bounds(campus_now(datetime.datetime.combine(today_date, datetime.time(12, 0))))[0]
+            else attendo_period_bounds(
+                campus_now(datetime.datetime.combine(today_date, datetime.time(12, 0)))
+            )[0]
         )
     except ValueError:
-        p_start = attendo_period_bounds(campus_now(datetime.datetime.combine(today_date, datetime.time(12, 0))))[0]
+        p_start = attendo_period_bounds(
+            campus_now(datetime.datetime.combine(today_date, datetime.time(12, 0)))
+        )[0]
     current_day = max(1, min(total_days, (today_date - p_start).days + 1))
     return (current_day, total_days, False)

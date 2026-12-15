@@ -1,7 +1,8 @@
 """Config load/save synchronization for SettingsPanel."""
 
 import gi
-gi.require_version('Gtk', '3.0')
+
+gi.require_version("Gtk", "3.0")
 from gi.repository import GLib, Gtk
 
 from xattendo_widget.constants import (
@@ -47,11 +48,16 @@ def sync_from_config(panel) -> None:
     # Goals draft
     panel._draft_period_target_hours = max(
         MIN_PERIOD_TARGET_HOURS,
-        min(MAX_PERIOD_TARGET_HOURS, float(cfg.period_target_hours or DEFAULT_PERIOD_TARGET_HOURS)),
+        min(
+            MAX_PERIOD_TARGET_HOURS,
+            float(cfg.period_target_hours or DEFAULT_PERIOD_TARGET_HOURS),
+        ),
     )
     panel._draft_manual_enabled = bool(cfg.manual_daily_target_enabled)
     panel._draft_default_target_min = int(cfg.manual_daily_target_minutes)
-    panel.default_target_stepper.set_minutes(panel._draft_default_target_min, notify=False)
+    panel.default_target_stepper.set_minutes(
+        panel._draft_default_target_min, notify=False
+    )
     panel._draft_date_targets = dict(cfg.date_daily_targets)
     panel._draft_day_targets = dict(cfg.manual_daily_targets)
     panel._draft_off_weekdays = set(cfg.off_weekdays)
@@ -59,16 +65,20 @@ def sync_from_config(panel) -> None:
     panel._draft_unskipped_dates = list(cfg.unskipped_dates)
     panel.silence_idle_off_days_switch.set_active(cfg.silence_idle_on_off_days)
     panel._selected_goal_date = None
-    panel._goals_transient_warning = ''
+    panel._goals_transient_warning = ""
 
     # Alerts draft
     panel.idle_flash_switch.set_active(cfg.idle_flash_enabled)
-    clamped_idle = max(MIN_IDLE_FLASH_SECONDS, min(MAX_IDLE_FLASH_SECONDS, int(cfg.idle_flash_seconds)))
+    clamped_idle = max(
+        MIN_IDLE_FLASH_SECONDS, min(MAX_IDLE_FLASH_SECONDS, int(cfg.idle_flash_seconds))
+    )
     mins, secs = divmod(clamped_idle, 60)
     panel._syncing_idle_time = True
     try:
         panel.idle_min_spin.set_value(mins)
-        panel.idle_sec_spin.get_adjustment().set_upper(0 if mins >= (MAX_IDLE_FLASH_SECONDS // 60) else 59)
+        panel.idle_sec_spin.get_adjustment().set_upper(
+            0 if mins >= (MAX_IDLE_FLASH_SECONDS // 60) else 59
+        )
         panel.idle_sec_spin.set_value(secs)
     finally:
         panel._syncing_idle_time = False
@@ -79,20 +89,26 @@ def sync_from_config(panel) -> None:
     panel._select_overlay_color(cfg.idle_overlay_color)
     pct = int(round(cfg.idle_overlay_opacity * 100))
     panel.idle_opacity_scale.set_value(pct)
-    panel.idle_opacity_val_lbl.set_text(f'{pct}%')
+    panel.idle_opacity_val_lbl.set_text(f"{pct}%")
     panel.idle_overlay_size_scale.set_value(cfg.idle_overlay_size_pct)
     panel._refresh_overlay_pos_buttons()
 
     panel._refresh_idle_flash_ui(cfg.idle_flash_enabled)
     panel.overlay_controls_revealer.set_reveal_child(cfg.idle_overlay_enabled)
 
-    panel._draft_sound_preset = cfg.sound_preset if cfg.sound_preset in VALID_SOUND_PRESETS else DEFAULT_SOUND_PRESET
+    panel._draft_sound_preset = (
+        cfg.sound_preset
+        if cfg.sound_preset in VALID_SOUND_PRESETS
+        else DEFAULT_SOUND_PRESET
+    )
     panel.sound_switch.set_active(cfg.sound_enabled)
     panel.sound_volume_scale.set_value(cfg.sound_volume)
-    panel.sound_volume_val_lbl.set_text(f'{cfg.sound_volume}%')
+    panel.sound_volume_val_lbl.set_text(f"{cfg.sound_volume}%")
     panel.sound_controls_revealer.set_reveal_child(cfg.sound_enabled)
 
-    closest = min(SYNC_INTERVAL_OPTIONS, key=lambda s: abs(s - cfg.refresh_interval_seconds))
+    closest = min(
+        SYNC_INTERVAL_OPTIONS, key=lambda s: abs(s - cfg.refresh_interval_seconds)
+    )
     panel.apply_language(cfg.language)
     panel.refresh_combo.set_active_id(str(closest))
     panel._refresh_acc_sync_summary()
@@ -129,14 +145,18 @@ def on_save_clicked(panel, _btn: Gtk.Button) -> None:
         MIN_MANUAL_DAILY_TARGET_MINUTES,
         min(MAX_MANUAL_DAILY_TARGET_MINUTES, panel._draft_default_target_min),
     )
-    first_slot_date = plan.slots[0].date if plan.slots else ''
+    first_slot_date = plan.slots[0].date if plan.slots else ""
     cfg.date_daily_targets = {
-        d_iso: max(MIN_MANUAL_DAILY_TARGET_MINUTES, min(MAX_MANUAL_DAILY_TARGET_MINUTES, val))
+        d_iso: max(
+            MIN_MANUAL_DAILY_TARGET_MINUTES, min(MAX_MANUAL_DAILY_TARGET_MINUTES, val)
+        )
         for d_iso, val in sorted(panel._draft_date_targets.items())
         if not first_slot_date or d_iso >= first_slot_date
     }
     cfg.manual_daily_targets = {}
-    cfg.off_weekdays = sorted(panel._draft_off_weekdays)[:max_weekly_off_days(cfg.period_target_hours)]
+    cfg.off_weekdays = sorted(panel._draft_off_weekdays)[
+        : max_weekly_off_days(cfg.period_target_hours)
+    ]
     cfg.skipped_dates = sorted(set(panel._draft_skipped_dates))
     cfg.unskipped_dates = sorted(set(panel._draft_unskipped_dates))
     cfg.skip_off_days_in_period = True
@@ -144,8 +164,12 @@ def on_save_clicked(panel, _btn: Gtk.Button) -> None:
 
     # Alerts
     cfg.idle_flash_enabled = panel.idle_flash_switch.get_active()
-    total_idle_sec = int(panel.idle_min_spin.get_value()) * 60 + int(panel.idle_sec_spin.get_value())
-    cfg.idle_flash_seconds = max(MIN_IDLE_FLASH_SECONDS, min(MAX_IDLE_FLASH_SECONDS, total_idle_sec))
+    total_idle_sec = int(panel.idle_min_spin.get_value()) * 60 + int(
+        panel.idle_sec_spin.get_value()
+    )
+    cfg.idle_flash_seconds = max(
+        MIN_IDLE_FLASH_SECONDS, min(MAX_IDLE_FLASH_SECONDS, total_idle_sec)
+    )
     cfg.idle_overlay_enabled = panel.idle_overlay_switch.get_active()
     cfg.idle_overlay_color = normalize_hex_color(panel._draft_overlay_color)
     cfg.idle_overlay_opacity = round(
@@ -157,22 +181,35 @@ def on_save_clicked(panel, _btn: Gtk.Button) -> None:
     )
     cfg.idle_overlay_size_pct = max(
         MIN_IDLE_OVERLAY_SIZE_PCT,
-        min(MAX_IDLE_OVERLAY_SIZE_PCT, int(round(panel.idle_overlay_size_scale.get_value()))),
+        min(
+            MAX_IDLE_OVERLAY_SIZE_PCT,
+            int(round(panel.idle_overlay_size_scale.get_value())),
+        ),
     )
-    cfg.idle_overlay_pos_x = round(max(0.0, min(1.0, float(panel._draft_overlay_pos_x))), 2)
-    cfg.idle_overlay_pos_y = round(max(0.0, min(1.0, float(panel._draft_overlay_pos_y))), 2)
+    cfg.idle_overlay_pos_x = round(
+        max(0.0, min(1.0, float(panel._draft_overlay_pos_x))), 2
+    )
+    cfg.idle_overlay_pos_y = round(
+        max(0.0, min(1.0, float(panel._draft_overlay_pos_y))), 2
+    )
     cfg.sound_enabled = panel.sound_switch.get_active()
     cfg.sound_volume = max(
         MIN_SOUND_VOLUME,
         min(MAX_SOUND_VOLUME, int(round(panel.sound_volume_scale.get_value()))),
     )
-    cfg.sound_preset = panel._draft_sound_preset if panel._draft_sound_preset in VALID_SOUND_PRESETS else DEFAULT_SOUND_PRESET
+    cfg.sound_preset = (
+        panel._draft_sound_preset
+        if panel._draft_sound_preset in VALID_SOUND_PRESETS
+        else DEFAULT_SOUND_PRESET
+    )
 
     cfg.pill_display_mode = panel._draft_mode
     cfg.browser_preference = panel._draft_browser
     cfg.period_start_weekday = panel._draft_period_start_weekday
     try:
-        cfg.refresh_interval_seconds = int(panel.refresh_combo.get_active_id() or DEFAULT_REFRESH_INTERVAL)
+        cfg.refresh_interval_seconds = int(
+            panel.refresh_combo.get_active_id() or DEFAULT_REFRESH_INTERVAL
+        )
     except ValueError:
         cfg.refresh_interval_seconds = DEFAULT_REFRESH_INTERVAL
     cfg.notifications_enabled = panel.notif_switch.get_active()

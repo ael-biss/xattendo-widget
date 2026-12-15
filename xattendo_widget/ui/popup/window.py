@@ -6,8 +6,9 @@ import time
 from typing import Any, Callable, Dict, Optional
 
 import gi
-gi.require_version('Gtk', '3.0')
-gi.require_version('Gdk', '3.0')
+
+gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
 from gi.repository import Gdk, GLib, Gtk
 
 from xattendo_widget import __version__
@@ -31,7 +32,12 @@ from xattendo_widget.services.config_service import ConfigService
 from xattendo_widget.services.update_service import UpdateInfo, UpdateService
 from xattendo_widget.ui.popup.hover import PopupHoverController
 from xattendo_widget.ui.popup.pages import build_popup_chrome
-from xattendo_widget.ui.popup.update_flow import on_update_applied, set_pending_update, start_update, trigger_restart
+from xattendo_widget.ui.popup.update_flow import (
+    on_update_applied,
+    set_pending_update,
+    start_update,
+    trigger_restart,
+)
 from xattendo_widget.ui.popup.cards import (
     render_attendo_card,
     render_period_card,
@@ -72,7 +78,7 @@ class PopupWindow(Gtk.Window):
         self.on_restart_after_update = on_restart_after_update
         self.settings_panel = settings_panel
         self._opened_at: float = 0.0
-        self._active_page: str = 'overview'
+        self._active_page: str = "overview"
         self._pending_update: Optional[UpdateInfo] = None
         self._updating: bool = False
         self._anchor_window: Optional[Gtk.Window] = None
@@ -82,7 +88,7 @@ class PopupWindow(Gtk.Window):
         self.hover = PopupHoverController(self)
         self._render_state: Optional[Dict[str, Any]] = None
 
-        self.get_style_context().add_class('xattendo-transparent')
+        self.get_style_context().add_class("xattendo-transparent")
         self.set_decorated(False)
         self.set_keep_above(True)
         self.set_skip_taskbar_hint(True)
@@ -96,12 +102,12 @@ class PopupWindow(Gtk.Window):
             | Gdk.EventMask.ENTER_NOTIFY_MASK
             | Gdk.EventMask.LEAVE_NOTIFY_MASK
         )
-        self.connect('key-press-event', self._on_key_press)
-        self.connect('focus-out-event', self._on_focus_out)
-        self.connect('motion-notify-event', self._on_window_pointer_event)
-        self.connect('enter-notify-event', self._on_window_pointer_event)
-        self.connect('leave-notify-event', self._on_window_leave)
-        self.connect('destroy', lambda *_: self._stop_peek_animation())
+        self.connect("key-press-event", self._on_key_press)
+        self.connect("focus-out-event", self._on_focus_out)
+        self.connect("motion-notify-event", self._on_window_pointer_event)
+        self.connect("enter-notify-event", self._on_window_pointer_event)
+        self.connect("leave-notify-event", self._on_window_leave)
+        self.connect("destroy", lambda *_: self._stop_peek_animation())
 
         build_popup_chrome(self)
 
@@ -153,11 +159,11 @@ class PopupWindow(Gtk.Window):
     def hide(self) -> None:
         self._stop_peek_animation()
         self._reset_hover_states()
-        if self._active_page == 'settings' and not self.is_force_update_active:
-            self._active_page = 'overview'
+        if self._active_page == "settings" and not self.is_force_update_active:
+            self._active_page = "overview"
             self.card.set_size_request(360, -1)
             self.main_header_wrap.show()
-            self.stack.set_visible_child_name('overview')
+            self.stack.set_visible_child_name("overview")
             self._update_nav_buttons()
         super().hide()
 
@@ -170,30 +176,36 @@ class PopupWindow(Gtk.Window):
 
     @property
     def allows_outside_dismiss(self) -> bool:
-        return self._active_page != 'settings'
+        return self._active_page != "settings"
 
     def _switch_page(self, page_name: str) -> None:
-        if self.is_force_update_active and page_name != 'update':
+        if self.is_force_update_active and page_name != "update":
             return
-        if page_name == 'settings' and self.settings_panel is None:
+        if page_name == "settings" and self.settings_panel is None:
             return
         self._active_page = page_name
-        if page_name == 'settings' and self.settings_panel is not None:
+        if page_name == "settings" and self.settings_panel is not None:
             self._stop_peek_animation()
             self._reset_hover_states()
             self.main_header_wrap.hide()
-            self.settings_panel.sync_and_reset(linked=self._last_linked, local=self._last_local)
+            self.settings_panel.sync_and_reset(
+                linked=self._last_linked, local=self._last_local
+            )
             self.card.set_size_request(460, -1)
             self.settings_panel.show_all()
             self.settings_panel._refresh_goals_ui()
-            self.settings_panel._refresh_idle_flash_ui(self.settings_panel.idle_flash_switch.get_active())
-            self.settings_panel._refresh_sound_status_ui(self.settings_panel.sound_switch.get_active())
-            self.stack.set_visible_child_name('settings')
+            self.settings_panel._refresh_idle_flash_ui(
+                self.settings_panel.idle_flash_switch.get_active()
+            )
+            self.settings_panel._refresh_sound_status_ui(
+                self.settings_panel.sound_switch.get_active()
+            )
+            self.stack.set_visible_child_name("settings")
         else:
             self.main_header_wrap.show()
             self.card.set_size_request(360, -1)
             self.stack.set_visible_child_name(page_name)
-            if page_name == 'overview' and self._last_local is not None:
+            if page_name == "overview" and self._last_local is not None:
                 self.update_content(self._last_local, self._last_linked)
         self._update_nav_buttons()
         if self.get_visible():
@@ -214,14 +226,14 @@ class PopupWindow(Gtk.Window):
 
     def _update_nav_buttons(self) -> None:
         for btn, name in (
-            (self.nav_overview_btn, 'overview'),
-            (self.nav_settings_btn, 'settings'),
+            (self.nav_overview_btn, "overview"),
+            (self.nav_settings_btn, "settings"),
         ):
             ctx = btn.get_style_context()
             if self._active_page == name:
-                ctx.add_class('active')
+                ctx.add_class("active")
             else:
-                ctx.remove_class('active')
+                ctx.remove_class("active")
 
     def apply_language(self, lang: str) -> None:
         apply_popup_language(self, lang)
@@ -239,26 +251,32 @@ class PopupWindow(Gtk.Window):
         gdk_win = self.get_window()
         if gdk_win is not None:
             rect = gdk_win.get_frame_extents()
-            return (rect.x <= lx <= rect.x + rect.width) and (rect.y <= ly <= rect.y + rect.height)
+            return (rect.x <= lx <= rect.x + rect.width) and (
+                rect.y <= ly <= rect.y + rect.height
+            )
         px, py = self.get_position()
         pw, ph = self.get_size()
         return (px <= lx <= px + pw) and (py <= ly <= py + ph)
 
     def _on_pin_clicked(self, _btn: Gtk.Button) -> None:
-        self.config_service.config.position_locked = not self.config_service.config.position_locked
+        self.config_service.config.position_locked = (
+            not self.config_service.config.position_locked
+        )
         self.config_service.save(notify=True)
         self._update_pin_button()
 
     def _update_pin_button(self) -> None:
         pinned = self.config_service.config.position_locked
         lang = self._lang()
-        self.pin_icon_btn.set_tooltip_text(tr(lang, 'unpin_btn' if pinned else 'pin_btn'))
+        self.pin_icon_btn.set_tooltip_text(
+            tr(lang, "unpin_btn" if pinned else "pin_btn")
+        )
         self.pin_icon.set_active(pinned)
         ctx = self.pin_icon_btn.get_style_context()
         if pinned:
-            ctx.add_class('pinned')
+            ctx.add_class("pinned")
         else:
-            ctx.remove_class('pinned')
+            ctx.remove_class("pinned")
 
     def _on_focus_out(self, _widget, _event) -> bool:
         if not self.get_visible() or (time.monotonic() - self._opened_at) < 0.15:
@@ -280,7 +298,7 @@ class PopupWindow(Gtk.Window):
         if self.is_force_update_active:
             return
         if self.settings_panel is not None:
-            self._switch_page('settings')
+            self._switch_page("settings")
         elif self.on_open_settings is not None:
             self.hide()
             self.on_open_settings()
@@ -313,14 +331,18 @@ class PopupWindow(Gtk.Window):
         wa = monitor.get_workarea()
         panel_bottom = wa.y if wa.y > geo.y else geo.y + 28
 
-        if hasattr(anchor_window, 'get_screen_rect'):
+        if hasattr(anchor_window, "get_screen_rect"):
             px, py, pw, ph = anchor_window.get_screen_rect()
         else:
             px, py = anchor_window.get_position()
             pw, ph = anchor_window.get_size()
         _min_req, nat_req = self.get_preferred_size()
         cur_w, cur_h = self.get_size()
-        mw = max(cur_w, nat_req.width) if self._active_page == 'settings' else min(cur_w, max(360, nat_req.width))
+        mw = (
+            max(cur_w, nat_req.width)
+            if self._active_page == "settings"
+            else min(cur_w, max(360, nat_req.width))
+        )
         mh = max(cur_h, nat_req.height)
 
         centered_x = px + (pw - mw) // 2
@@ -340,7 +362,7 @@ class PopupWindow(Gtk.Window):
         anchor_window: Gtk.Window,
         local: Optional[LocalTrackerSnapshot],
         linked: Optional[LinkedAccountsState],
-        page: str = 'overview',
+        page: str = "overview",
     ) -> None:
         self._anchor_window = anchor_window
         self._last_local = local
@@ -349,21 +371,25 @@ class PopupWindow(Gtk.Window):
         self.update_content(local, linked)
         self._opened_at = time.monotonic()
 
-        target_page = 'update' if self.is_force_update_active else page
+        target_page = "update" if self.is_force_update_active else page
         self._switch_page(target_page)
         self.show_all()
-        if target_page == 'settings' and self.settings_panel is not None:
+        if target_page == "settings" and self.settings_panel is not None:
             self.main_header_wrap.hide()
             self.settings_panel._refresh_goals_ui()
-            self.settings_panel._refresh_idle_flash_ui(self.settings_panel.idle_flash_switch.get_active())
-            self.settings_panel._refresh_sound_status_ui(self.settings_panel.sound_switch.get_active())
+            self.settings_panel._refresh_idle_flash_ui(
+                self.settings_panel.idle_flash_switch.get_active()
+            )
+            self.settings_panel._refresh_sound_status_ui(
+                self.settings_panel.sound_switch.get_active()
+            )
         else:
             self.main_header_wrap.show()
             self.update_content(local, linked)
         self.resize(1, 1)
         self.position_near(anchor_window)
         self.present()
-        if target_page == 'overview':
+        if target_page == "overview":
             self._start_peek_animation()
             GLib.idle_add(self._update_hover_from_pointer)
 
@@ -376,4 +402,4 @@ class PopupWindow(Gtk.Window):
         if self.get_visible():
             self.hide()
             return
-        self.open_near(anchor_window, local, linked, page='overview')
+        self.open_near(anchor_window, local, linked, page="overview")

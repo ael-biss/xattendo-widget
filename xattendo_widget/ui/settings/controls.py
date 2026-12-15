@@ -3,7 +3,8 @@
 from typing import Callable, Dict, List, Optional, Tuple
 
 import gi
-gi.require_version('Gtk', '3.0')
+
+gi.require_version("Gtk", "3.0")
 from gi.repository import Gtk, Pango
 
 from xattendo_widget.constants import (
@@ -15,23 +16,23 @@ from xattendo_widget.constants import (
 
 def _format_hm_colon(minutes: int) -> str:
     hrs, mins = divmod(max(0, int(minutes)), 60)
-    return f'{hrs:02d}:{mins:02d}'
+    return f"{hrs:02d}:{mins:02d}"
 
 
 def _format_tile_hm(minutes: int) -> str:
     hrs, mins = divmod(max(0, int(minutes)), 60)
-    return f'{hrs}h {mins:02d}'
+    return f"{hrs}h {mins:02d}"
 
 
 def _format_hm_padded(seconds: float) -> str:
     total_min = max(0, int(round(float(seconds) / 60.0)))
     hrs, mins = divmod(total_min, 60)
-    return f'{hrs}h {mins:02d}m'
+    return f"{hrs}h {mins:02d}m"
 
 
 def _format_hours_compact_min(minutes: int) -> str:
     hrs, mins = divmod(max(0, int(minutes)), 60)
-    return f'{hrs}h' if mins == 0 else f'{hrs}h {mins:02d}m'
+    return f"{hrs}h" if mins == 0 else f"{hrs}h {mins:02d}m"
 
 
 class DurationStepper(Gtk.Box):
@@ -44,36 +45,38 @@ class DurationStepper(Gtk.Box):
         on_changed: Optional[Callable[[int], None]] = None,
         min_minutes: int = MIN_MANUAL_DAILY_TARGET_MINUTES,
         max_minutes: int = MAX_MANUAL_DAILY_TARGET_MINUTES,
-        format_mode: str = 'hm_colon',
+        format_mode: str = "hm_colon",
     ) -> None:
         super().__init__(orientation=Gtk.Orientation.HORIZONTAL, spacing=2)
-        self.get_style_context().add_class('xattendo-stepper')
+        self.get_style_context().add_class("xattendo-stepper")
         self._step = max(1, int(step_minutes))
         self._min_minutes = int(min_minutes)
         self._max_minutes = max(self._min_minutes, int(max_minutes))
         self._format_mode = format_mode
-        self._minutes = max(self._min_minutes, min(self._max_minutes, int(initial_minutes)))
+        self._minutes = max(
+            self._min_minutes, min(self._max_minutes, int(initial_minutes))
+        )
         self._on_changed = on_changed
 
-        self.minus_btn = Gtk.Button(label='−')
-        self.minus_btn.get_style_context().add_class('xattendo-stepper-btn')
-        self.minus_btn.connect('clicked', lambda *_: self._nudge(-self._step))
+        self.minus_btn = Gtk.Button(label="−")
+        self.minus_btn.get_style_context().add_class("xattendo-stepper-btn")
+        self.minus_btn.connect("clicked", lambda *_: self._nudge(-self._step))
 
         self.val_lbl = Gtk.Label(label=self._format_val(self._minutes))
         self.val_lbl.set_direction(Gtk.TextDirection.LTR)
         self.val_lbl.set_width_chars(5)
-        self.val_lbl.get_style_context().add_class('xattendo-stepper-val')
+        self.val_lbl.get_style_context().add_class("xattendo-stepper-val")
 
-        self.plus_btn = Gtk.Button(label='+')
-        self.plus_btn.get_style_context().add_class('xattendo-stepper-btn')
-        self.plus_btn.connect('clicked', lambda *_: self._nudge(self._step))
+        self.plus_btn = Gtk.Button(label="+")
+        self.plus_btn.get_style_context().add_class("xattendo-stepper-btn")
+        self.plus_btn.connect("clicked", lambda *_: self._nudge(self._step))
 
         self.pack_start(self.minus_btn, False, False, 0)
         self.pack_start(self.val_lbl, False, False, 0)
         self.pack_start(self.plus_btn, False, False, 0)
 
     def _format_val(self, minutes: int) -> str:
-        if self._format_mode == 'hours_compact':
+        if self._format_mode == "hours_compact":
             return _format_hours_compact_min(minutes)
         return _format_hm_colon(minutes)
 
@@ -92,7 +95,9 @@ class DurationStepper(Gtk.Box):
     def get_minutes(self) -> int:
         return self._minutes
 
-    def set_minutes(self, minutes: int, notify: bool = False, allow_zero: bool = False) -> None:
+    def set_minutes(
+        self, minutes: int, notify: bool = False, allow_zero: bool = False
+    ) -> None:
         if allow_zero and int(minutes) <= 0:
             clamped = 0
         else:
@@ -111,7 +116,7 @@ class DurationStepper(Gtk.Box):
 
 def make_divider() -> Gtk.Box:
     div = Gtk.Box()
-    div.get_style_context().add_class('xattendo-hero-divider')
+    div.get_style_context().add_class("xattendo-hero-divider")
     return div
 
 
@@ -131,11 +136,11 @@ def set_disclosure_open(
     revealer.set_reveal_child(bool(open_state))
     ctx = btn.get_style_context()
     if open_state:
-        ctx.add_class('expanded')
-        chevron_lbl.set_text('⌄')
+        ctx.add_class("expanded")
+        chevron_lbl.set_text("⌄")
     else:
-        ctx.remove_class('expanded')
-        chevron_lbl.set_text('›')
+        ctx.remove_class("expanded")
+        chevron_lbl.set_text("›")
 
 
 def build_disclosure_row(
@@ -146,17 +151,17 @@ def build_disclosure_row(
     wrap = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
 
     btn = Gtk.Button()
-    btn.get_style_context().add_class('xattendo-disclosure-btn')
+    btn.get_style_context().add_class("xattendo-disclosure-btn")
     btn.set_halign(Gtk.Align.FILL)
 
     row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
     title_lbl = Gtk.Label(xalign=0)
-    title_lbl.get_style_context().add_class('xattendo-disclosure-title')
+    title_lbl.get_style_context().add_class("xattendo-disclosure-title")
     summary_lbl = Gtk.Label(xalign=1)
-    summary_lbl.get_style_context().add_class('xattendo-disclosure-summary')
+    summary_lbl.get_style_context().add_class("xattendo-disclosure-summary")
     summary_lbl.set_ellipsize(Pango.EllipsizeMode.END)
-    chevron_lbl = Gtk.Label(label='›')
-    chevron_lbl.get_style_context().add_class('xattendo-disclosure-chevron')
+    chevron_lbl = Gtk.Label(label="›")
+    chevron_lbl.get_style_context().add_class("xattendo-disclosure-chevron")
     chevron_lbl.set_valign(Gtk.Align.CENTER)
 
     row.pack_start(title_lbl, True, True, 0)
@@ -180,17 +185,19 @@ def build_disclosure_row(
         if on_toggled is not None:
             on_toggled(new_state)
 
-    btn.connect('clicked', _toggle)
+    btn.connect("clicked", _toggle)
     wrap.pack_start(btn, False, False, 0)
     wrap.pack_start(revealer, False, False, 0)
     disclosures.append((btn, chevron_lbl, revealer))
     return (wrap, btn, title_lbl, summary_lbl, chevron_lbl, revealer)
 
 
-def style_segmented_buttons(mapping: Dict[object, Gtk.Button], active_key: object) -> None:
+def style_segmented_buttons(
+    mapping: Dict[object, Gtk.Button], active_key: object
+) -> None:
     for key, btn in mapping.items():
         ctx = btn.get_style_context()
         if key == active_key:
-            ctx.add_class('active')
+            ctx.add_class("active")
         else:
-            ctx.remove_class('active')
+            ctx.remove_class("active")

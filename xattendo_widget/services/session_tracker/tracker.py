@@ -17,7 +17,11 @@ from xattendo_widget.constants import (
     SESSIONS_LOCK_FILE,
     SHARED_HISTORY_DB,
 )
-from xattendo_widget.core.calculator import attendo_period_bounds, campus_now, campus_zone
+from xattendo_widget.core.calculator import (
+    attendo_period_bounds,
+    campus_now,
+    campus_zone,
+)
 from xattendo_widget.models import (
     LocalTrackerSnapshot,
     LockPeriod,
@@ -74,58 +78,62 @@ class SessionTracker:
         current_key: Optional[str] = None
 
         self.ledger_path.parent.mkdir(parents=True, exist_ok=True)
-        with open(self.lock_path, 'w', encoding='utf-8') as lock_fh:
+        with open(self.lock_path, "w", encoding="utf-8") as lock_fh:
             fcntl.flock(lock_fh, fcntl.LOCK_EX)
             try:
                 ledger = _read_ledger_file(self.ledger_path)
-                sessions: Dict[str, Any] = ledger['sessions']
+                sessions: Dict[str, Any] = ledger["sessions"]
 
                 if current is not None:
                     current_key = f"{current['host']}|{current['session_id']}|{int(current['start_ts'])}"
 
                 for key, rec in list(sessions.items()):
-                    if key == current_key or rec.get('closed'):
+                    if key == current_key or rec.get("closed"):
                         continue
-                    same_host = current is not None and rec.get('host') == current['host']
-                    stale = (ts - float(rec.get('last_seen', ts))) > STALE_SESSION_TIMEOUT_SEC
+                    same_host = (
+                        current is not None and rec.get("host") == current["host"]
+                    )
+                    stale = (
+                        ts - float(rec.get("last_seen", ts))
+                    ) > STALE_SESSION_TIMEOUT_SEC
                     if same_host or stale:
-                        _finalize_session(rec, float(rec.get('last_seen', ts)))
+                        _finalize_session(rec, float(rec.get("last_seen", ts)))
 
                 if current is not None and current_key is not None:
                     rec = sessions.setdefault(
                         current_key,
                         {
-                            'host': current['host'],
-                            'session_id': current['session_id'],
-                            'username': current['username'],
-                            'uid': current['uid'],
-                            'start_ts': current['start_ts'],
-                            'last_seen': ts,
-                            'end_ts': None,
-                            'closed': False,
-                            'locked': False,
-                            'intervals': [],
+                            "host": current["host"],
+                            "session_id": current["session_id"],
+                            "username": current["username"],
+                            "uid": current["uid"],
+                            "start_ts": current["start_ts"],
+                            "last_seen": ts,
+                            "end_ts": None,
+                            "closed": False,
+                            "locked": False,
+                            "intervals": [],
                         },
                     )
                     is_locked, raw_intervals = read_seat0_lock_state(
-                        current['username'],
-                        current['uid'],
-                        current['session_id'],
+                        current["username"],
+                        current["uid"],
+                        current["session_id"],
                         state_path=self.seat0_path,
                     )
-                    rec['intervals'] = merge_session_intervals(
-                        rec.get('intervals', []),
+                    rec["intervals"] = merge_session_intervals(
+                        rec.get("intervals", []),
                         raw_intervals,
-                        float(rec['start_ts']),
+                        float(rec["start_ts"]),
                         ts,
                     )
                     if not is_locked:
-                        for iv in rec['intervals']:
+                        for iv in rec["intervals"]:
                             if iv[1] is None:
                                 iv[1] = ts
-                    rec['locked'] = is_locked
-                    rec['last_seen'] = ts
-                    if closing or current['state'] == 'closing':
+                    rec["locked"] = is_locked
+                    rec["last_seen"] = ts
+                    if closing or current["state"] == "closing":
                         _finalize_session(rec, ts)
 
                 _save_ledger_atomic(self.ledger_path, ledger)
@@ -133,18 +141,24 @@ class SessionTracker:
                 fcntl.flock(lock_fh, fcntl.LOCK_UN)
 
         # Read-only merge with live_estimate/sessions.json if present (never mutates live_estimate)
-        merged_sessions = dict(ledger.get('sessions', {}))
-        baselines = dict(ledger.get('baselines', {}))
+        merged_sessions = dict(ledger.get("sessions", {}))
+        baselines = dict(ledger.get("baselines", {}))
         le_data = _read_ledger_file(self.live_estimate_path)
-        for k, v in le_data.get('sessions', {}).items():
+        for k, v in le_data.get("sessions", {}).items():
             if k not in merged_sessions:
                 merged_sessions[k] = v
-            elif k != current_key and float(v.get('last_seen', 0.0)) > float(merged_sessions[k].get('last_seen', 0.0)):
+            elif k != current_key and float(v.get("last_seen", 0.0)) > float(
+                merged_sessions[k].get("last_seen", 0.0)
+            ):
                 merged_sessions[k] = v
-        for k, v in le_data.get('baselines', {}).items():
+        for k, v in le_data.get("baselines", {}).items():
             baselines.setdefault(k, v)
 
-        username = (current.get('username') if current else None) or os.environ.get('USER') or getpass.getuser()
+        username = (
+            (current.get("username") if current else None)
+            or os.environ.get("USER")
+            or getpass.getuser()
+        )
         return self._build_snapshot(
             merged_sessions,
             baselines,
@@ -169,13 +183,25 @@ class SessionTracker:
     ) -> LocalTrackerSnapshot:
         zone = campus_zone()
         now_dt = campus_now(datetime.datetime.fromtimestamp(now_ts, zone))
-        day_start = now_dt.replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
-        p_start_d, p_end_d = period_bounds if period_bounds is not None else attendo_period_bounds(now_dt)
-        period_start = datetime.datetime.combine(p_start_d, datetime.time(), zone).timestamp()
-        week_start = (now_dt - datetime.timedelta(days=now_dt.weekday())).replace(
+        day_start = now_dt.replace(
             hour=0, minute=0, second=0, microsecond=0
         ).timestamp()
-        month_start = now_dt.replace(day=1, hour=0, minute=0, second=0, microsecond=0).timestamp()
+        p_start_d, p_end_d = (
+            period_bounds
+            if period_bounds is not None
+            else attendo_period_bounds(now_dt)
+        )
+        period_start = datetime.datetime.combine(
+            p_start_d, datetime.time(), zone
+        ).timestamp()
+        week_start = (
+            (now_dt - datetime.timedelta(days=now_dt.weekday()))
+            .replace(hour=0, minute=0, second=0, microsecond=0)
+            .timestamp()
+        )
+        month_start = now_dt.replace(
+            day=1, hour=0, minute=0, second=0, microsecond=0
+        ).timestamp()
 
         cur_stats = (
             compute_session_stats(sessions[current_key], True, now_ts)
@@ -183,20 +209,45 @@ class SessionTracker:
             else None
         )
 
-        today_tot = compute_window_totals(sessions, current_key, day_start, now_ts, now_ts, baselines)
-        period_tot = compute_window_totals(sessions, current_key, period_start, now_ts, now_ts, baselines)
-        week_tot = compute_window_totals(sessions, current_key, week_start, now_ts, now_ts, baselines)
-        month_tot = compute_window_totals(sessions, current_key, month_start, now_ts, now_ts, baselines)
+        today_tot = compute_window_totals(
+            sessions, current_key, day_start, now_ts, now_ts, baselines
+        )
+        period_tot = compute_window_totals(
+            sessions, current_key, period_start, now_ts, now_ts, baselines
+        )
+        week_tot = compute_window_totals(
+            sessions, current_key, week_start, now_ts, now_ts, baselines
+        )
+        month_tot = compute_window_totals(
+            sessions, current_key, month_start, now_ts, now_ts, baselines
+        )
 
         # Collect today's lock intervals across sessions + read-only SQLite archives
         today_iv: List[List[Optional[float]]] = []
         for key, rec in sessions.items():
-            s_end = now_ts if (key == current_key and not rec.get('closed')) else float(rec.get('end_ts') or rec.get('last_seen') or now_ts)
-            for iv_s, iv_e in rec.get('intervals', []):
-                today_iv.append([iv_s, iv_e if iv_e is not None else (None if key == current_key else s_end)])
-        user = username or os.environ.get('USER') or getpass.getuser()
-        today_iv.extend(_read_sqlite_day_locks(user, day_start, now_ts, shared_db, legacy_db))
-        total_locked_today, _, merged_locks = normalize_and_sum_locks(today_iv, day_start, now_ts, now_ts)
+            s_end = (
+                now_ts
+                if (key == current_key and not rec.get("closed"))
+                else float(rec.get("end_ts") or rec.get("last_seen") or now_ts)
+            )
+            for iv_s, iv_e in rec.get("intervals", []):
+                today_iv.append(
+                    [
+                        iv_s,
+                        (
+                            iv_e
+                            if iv_e is not None
+                            else (None if key == current_key else s_end)
+                        ),
+                    ]
+                )
+        user = username or os.environ.get("USER") or getpass.getuser()
+        today_iv.extend(
+            _read_sqlite_day_locks(user, day_start, now_ts, shared_db, legacy_db)
+        )
+        total_locked_today, _, merged_locks = normalize_and_sum_locks(
+            today_iv, day_start, now_ts, now_ts
+        )
         today_tot = WindowTotals(
             net_seconds=max(0.0, today_tot.gross_seconds - total_locked_today),
             locked_seconds=max(today_tot.locked_seconds, total_locked_today),
@@ -213,8 +264,13 @@ class SessionTracker:
             for a, b, is_open in merged_locks
         ]
 
-        ordered = sorted(sessions.items(), key=lambda kv: float(kv[1]['start_ts']), reverse=True)
-        recent = [compute_session_stats(rec, key == current_key, now_ts) for key, rec in ordered[:20]]
+        ordered = sorted(
+            sessions.items(), key=lambda kv: float(kv[1]["start_ts"]), reverse=True
+        )
+        recent = [
+            compute_session_stats(rec, key == current_key, now_ts)
+            for key, rec in ordered[:20]
+        ]
 
         return LocalTrackerSnapshot(
             now_ts=now_ts,

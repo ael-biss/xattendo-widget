@@ -6,15 +6,18 @@ from typing import Optional
 
 import cairo
 import gi
-gi.require_version('Gtk', '3.0')
-gi.require_version('GdkPixbuf', '2.0')
+
+gi.require_version("Gtk", "3.0")
+gi.require_version("GdkPixbuf", "2.0")
 from gi.repository import Gdk, GdkPixbuf, Gtk
 
 
 class CircularAvatar(Gtk.DrawingArea):
     """Circular avatar widget with high-quality center-crop scaling and initials fallback."""
 
-    def __init__(self, image_path: str, size: int = 40, fallback_initials: str = 'AE') -> None:
+    def __init__(
+        self, image_path: str, size: int = 40, fallback_initials: str = "AE"
+    ) -> None:
         super().__init__()
         self._size = max(16, int(size))
         self._fallback_initials = fallback_initials
@@ -27,7 +30,7 @@ class CircularAvatar(Gtk.DrawingArea):
         self.set_size_request(self._size, self._size)
         self.set_valign(Gtk.Align.CENTER)
         self.set_halign(Gtk.Align.CENTER)
-        self.connect('draw', self._on_draw)
+        self.connect("draw", self._on_draw)
 
     def _on_draw(self, _widget, ctx: cairo.Context) -> bool:
         w = float(self.get_allocated_width())
@@ -60,10 +63,15 @@ class CircularAvatar(Gtk.DrawingArea):
             ctx.set_source_rgb(0.082, 0.161, 0.259)  # #152942
             ctx.paint()
             ctx.set_source_rgb(0.376, 0.647, 0.980)  # #60a5fa
-            ctx.select_font_face('JetBrains Mono', cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
+            ctx.select_font_face(
+                "JetBrains Mono", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD
+            )
             ctx.set_font_size(r * 0.8)
             ext = ctx.text_extents(self._fallback_initials)
-            ctx.move_to(cx - ext.width / 2.0 - ext.x_bearing, cy - ext.height / 2.0 - ext.y_bearing)
+            ctx.move_to(
+                cx - ext.width / 2.0 - ext.x_bearing,
+                cy - ext.height / 2.0 - ext.y_bearing,
+            )
             ctx.show_text(self._fallback_initials)
 
         ctx.restore()

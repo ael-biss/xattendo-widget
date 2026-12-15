@@ -6,8 +6,9 @@ from typing import Optional, Tuple
 
 import cairo
 import gi
-gi.require_version('Gtk', '3.0')
-gi.require_version('Gdk', '3.0')
+
+gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
 from gi.repository import Gdk, GLib, Gtk
 
 from xattendo_widget.constants import (
@@ -49,7 +50,9 @@ def compute_overlay_geometry(
     return (x, y, w, h)
 
 
-def _rounded_rect(ctx: cairo.Context, x: float, y: float, w: float, h: float, r: float) -> None:
+def _rounded_rect(
+    ctx: cairo.Context, x: float, y: float, w: float, h: float, r: float
+) -> None:
     r = min(r, w / 2.0, h / 2.0)
     if r <= 0 or w <= 0 or h <= 0:
         ctx.rectangle(x, y, w, h)
@@ -89,11 +92,11 @@ class IdleFlashOverlay(Gtk.Window):
             self.set_type_hint(Gdk.WindowTypeHint.NOTIFICATION)
         self.stick()
         enable_rgba(self)
-        self.get_style_context().add_class('xattendo-transparent')
+        self.get_style_context().add_class("xattendo-transparent")
 
-        self.connect('draw', self._on_draw)
-        self.connect('realize', lambda *_: self._apply_click_through())
-        self.connect('map', lambda *_: self._apply_click_through())
+        self.connect("draw", self._on_draw)
+        self.connect("realize", lambda *_: self._apply_click_through())
+        self.connect("map", lambda *_: self._apply_click_through())
 
     def _apply_click_through(self) -> None:
         empty = cairo.Region()
@@ -148,8 +151,12 @@ class IdleFlashOverlay(Gtk.Window):
     ) -> None:
         self._color_hex = normalize_hex_color(color_hex, DEFAULT_IDLE_OVERLAY_COLOR)
         self._rgb = parse_hex_color(self._color_hex)
-        self._opacity = max(MIN_IDLE_OVERLAY_OPACITY, min(MAX_IDLE_OVERLAY_OPACITY, float(opacity)))
-        self._size_pct = max(MIN_IDLE_OVERLAY_SIZE_PCT, min(MAX_IDLE_OVERLAY_SIZE_PCT, int(size_pct)))
+        self._opacity = max(
+            MIN_IDLE_OVERLAY_OPACITY, min(MAX_IDLE_OVERLAY_OPACITY, float(opacity))
+        )
+        self._size_pct = max(
+            MIN_IDLE_OVERLAY_SIZE_PCT, min(MAX_IDLE_OVERLAY_SIZE_PCT, int(size_pct))
+        )
         self._pos_x = max(0.0, min(1.0, float(pos_x)))
         self._pos_y = max(0.0, min(1.0, float(pos_y)))
         self._phase_on = bool(phase_on)
@@ -165,8 +172,13 @@ class IdleFlashOverlay(Gtk.Window):
     ) -> None:
         self._cancel_preview()
         prev_geom = (self._size_pct, self._pos_x, self._pos_y)
-        self._set_style(color_hex, opacity, phase_on, size_pct=size_pct, pos_x=pos_x, pos_y=pos_y)
-        if prev_geom != (self._size_pct, self._pos_x, self._pos_y) and self.get_visible():
+        self._set_style(
+            color_hex, opacity, phase_on, size_pct=size_pct, pos_x=pos_x, pos_y=pos_y
+        )
+        if (
+            prev_geom != (self._size_pct, self._pos_x, self._pos_y)
+            and self.get_visible()
+        ):
             self.hide()
         if not self.get_visible():
             self._fit_to_monitor()
@@ -200,7 +212,9 @@ class IdleFlashOverlay(Gtk.Window):
         self._cancel_preview()
         if self.get_visible():
             self.hide()
-        self._set_style(color_hex, opacity, True, size_pct=size_pct, pos_x=pos_x, pos_y=pos_y)
+        self._set_style(
+            color_hex, opacity, True, size_pct=size_pct, pos_x=pos_x, pos_y=pos_y
+        )
         self._preview_until = time.monotonic() + max(0.3, duration_ms / 1000.0)
         self._fit_to_monitor()
         self.show_all()
@@ -244,10 +258,21 @@ class IdleFlashOverlay(Gtk.Window):
         _rounded_rect(ctx, 0.0, 0.0, w, h, radius)
         ctx.fill()
 
-        border_alpha = min(0.95, self._opacity * 1.9) if self._phase_on else min(0.55, self._opacity * 0.75)
+        border_alpha = (
+            min(0.95, self._opacity * 1.9)
+            if self._phase_on
+            else min(0.55, self._opacity * 0.75)
+        )
         ctx.set_source_rgba(r, g, b, border_alpha)
         ctx.set_line_width(10.0)
-        _rounded_rect(ctx, 5.0, 5.0, max(1.0, w - 10.0), max(1.0, h - 10.0), max(0.0, radius - 4.0))
+        _rounded_rect(
+            ctx,
+            5.0,
+            5.0,
+            max(1.0, w - 10.0),
+            max(1.0, h - 10.0),
+            max(0.0, radius - 4.0),
+        )
         ctx.stroke()
         ctx.restore()
         return False

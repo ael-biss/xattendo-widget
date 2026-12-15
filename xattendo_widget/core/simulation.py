@@ -27,7 +27,7 @@ def build_simulated_local_and_linked(
     today_iso = today.isoformat()
     p_start, p_end = attendo_period_bounds(cur_dt)
 
-    if mode == 'done':
+    if mode == "done":
         n_prior = 4
         prior_hours = 24.0
         today_net = 6 * 3600 + 42 * 60 + 18
@@ -42,10 +42,10 @@ def build_simulated_local_and_linked(
         # 2h 06m 11s (2.10h) -> 70% of 3.00h daily average target (12h left / 4 days)
         today_net = 2 * 3600 + 6 * 60 + 11
         today_locked = 32 * 60 + 15
-        period_net = 20 * 3600 + 6 * 60 + 11 if mode != 'unlinked' else today_net
-        week_net = 24 * 3600 + 10 * 60 if mode != 'unlinked' else today_net
-        month_net = 68 * 3600 + 24 * 60 if mode != 'unlinked' else today_net
-        locked_now = (mode == 'locked')
+        period_net = 20 * 3600 + 6 * 60 + 11 if mode != "unlinked" else today_net
+        week_net = 24 * 3600 + 10 * 60 if mode != "unlinked" else today_net
+        month_net = 68 * 3600 + 24 * 60 if mode != "unlinked" else today_net
+        locked_now = mode == "locked"
 
     if today != p_start + datetime.timedelta(days=n_prior):
         p_start = today - datetime.timedelta(days=n_prior)
@@ -54,8 +54,8 @@ def build_simulated_local_and_linked(
     today_gross = today_net + today_locked
     sess_start = ts - today_gross
     cur_sess = SessionRecord(
-        host='c3r3p4.1337.ma',
-        session_id='c21',
+        host="c3r3p4.1337.ma",
+        session_id="c21",
         start_ts=sess_start,
         end_ts=ts,
         live=True,
@@ -94,46 +94,78 @@ def build_simulated_local_and_linked(
         recent_sessions=[cur_sess],
     )
 
-    if mode == 'unlinked':
+    if mode == "unlinked":
         linked = LinkedAccountsState(
             attendo_linked=False,
-            attendo_error='Sign in to 1337 Attendo',
+            attendo_error="Sign in to 1337 Attendo",
             intra_linked=False,
-            intra_error='Sign in to 42 Intra',
+            intra_error="Sign in to 42 Intra",
             fetched_at=ts,
         )
         return (local, linked)
 
-    if mode == 'done':
+    if mode == "done":
         prior_hours = 24.0
         cur_days = [
-            AttendanceDay(date=(p_start + datetime.timedelta(days=0)).isoformat(), hours=6.0, counted=True),
-            AttendanceDay(date=(p_start + datetime.timedelta(days=1)).isoformat(), hours=6.0, counted=True),
-            AttendanceDay(date=(p_start + datetime.timedelta(days=2)).isoformat(), hours=6.0, counted=True),
-            AttendanceDay(date=(p_start + datetime.timedelta(days=3)).isoformat(), hours=6.0, counted=True),
+            AttendanceDay(
+                date=(p_start + datetime.timedelta(days=0)).isoformat(),
+                hours=6.0,
+                counted=True,
+            ),
+            AttendanceDay(
+                date=(p_start + datetime.timedelta(days=1)).isoformat(),
+                hours=6.0,
+                counted=True,
+            ),
+            AttendanceDay(
+                date=(p_start + datetime.timedelta(days=2)).isoformat(),
+                hours=6.0,
+                counted=True,
+            ),
+            AttendanceDay(
+                date=(p_start + datetime.timedelta(days=3)).isoformat(),
+                hours=6.0,
+                counted=True,
+            ),
         ]
     else:
         prior_hours = 18.0
         cur_days = [
-            AttendanceDay(date=(p_start + datetime.timedelta(days=0)).isoformat(), hours=6.0, counted=True),
-            AttendanceDay(date=(p_start + datetime.timedelta(days=1)).isoformat(), hours=6.0, counted=True),
-            AttendanceDay(date=(p_start + datetime.timedelta(days=2)).isoformat(), hours=6.0, counted=True),
+            AttendanceDay(
+                date=(p_start + datetime.timedelta(days=0)).isoformat(),
+                hours=6.0,
+                counted=True,
+            ),
+            AttendanceDay(
+                date=(p_start + datetime.timedelta(days=1)).isoformat(),
+                hours=6.0,
+                counted=True,
+            ),
+            AttendanceDay(
+                date=(p_start + datetime.timedelta(days=2)).isoformat(),
+                hours=6.0,
+                counted=True,
+            ),
         ]
 
     cur_period = AttendancePeriod(
-        label='Current period',
+        label="Current period",
         start=p_start.isoformat(),
         end=p_end.isoformat(),
         total=prior_hours,
         days=cur_days,
     )
     prev_period = AttendancePeriod(
-        label='Previous period',
+        label="Previous period",
         start=(p_start - datetime.timedelta(days=7)).isoformat(),
         end=(p_start - datetime.timedelta(days=1)).isoformat(),
         total=32.0,
         days=[
-            AttendanceDay(date=(p_start - datetime.timedelta(days=7 - i)).isoformat(), hours=5.0, counted=True)
+            AttendanceDay(
+                date=(p_start - datetime.timedelta(days=7 - i)).isoformat(),
+                hours=5.0,
+                counted=True,
+            )
             for i in range(7)
         ],
     )
@@ -141,7 +173,7 @@ def build_simulated_local_and_linked(
     linked = LinkedAccountsState(
         attendo_linked=True,
         intra_linked=True,
-        login='ael-biss',
+        login="ael-biss",
         target_hours=30.0,
         current_period=cur_period,
         previous_period=prev_period,

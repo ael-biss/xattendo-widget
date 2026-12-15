@@ -6,13 +6,14 @@ from typing import Optional
 
 import cairo
 import gi
-gi.require_version('Gtk', '3.0')
-gi.require_version('Gdk', '3.0')
-gi.require_version('GdkPixbuf', '2.0')
+
+gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
+gi.require_version("GdkPixbuf", "2.0")
 from gi.repository import Gdk, GdkPixbuf, Gtk
 
 try:
-    gi.require_version('Rsvg', '2.0')
+    gi.require_version("Rsvg", "2.0")
     from gi.repository import Rsvg
 except (ImportError, ValueError):
     Rsvg = None
@@ -30,17 +31,19 @@ class HeaderIcon(Gtk.DrawingArea):
         self._size = size
         self._active = False
         self._rsvg_handle = self._load_rsvg_handle(icon_name)
-        self._svg_pixbuf: Optional[GdkPixbuf.Pixbuf] = self._load_svg_pixbuf(icon_name, size)
+        self._svg_pixbuf: Optional[GdkPixbuf.Pixbuf] = self._load_svg_pixbuf(
+            icon_name, size
+        )
         self.set_size_request(size, size)
         self.set_halign(Gtk.Align.CENTER)
         self.set_valign(Gtk.Align.CENTER)
-        self.connect('draw', self._on_draw)
+        self.connect("draw", self._on_draw)
 
     @staticmethod
     def _icon_svg_path(icon_name: str) -> Optional[str]:
-        if icon_name == 'pin':
+        if icon_name == "pin":
             return PIN_ICON_PATH
-        if icon_name == 'refresh':
+        if icon_name == "refresh":
             return RELOAD_ICON_PATH
         return None
 
@@ -60,7 +63,9 @@ class HeaderIcon(Gtk.DrawingArea):
         if path and os.path.exists(path):
             try:
                 hi_size = max(48, int(size) * 4)
-                return GdkPixbuf.Pixbuf.new_from_file_at_scale(path, hi_size, hi_size, True)
+                return GdkPixbuf.Pixbuf.new_from_file_at_scale(
+                    path, hi_size, hi_size, True
+                )
             except Exception:
                 return None
         return None
@@ -81,7 +86,7 @@ class HeaderIcon(Gtk.DrawingArea):
         target = min(float(self._size), dim)
         x0 = (w - target) / 2.0
         y0 = (h - target) / 2.0
-        alpha = 1.0 if (self._icon_name != 'pin' or self._active) else 0.62
+        alpha = 1.0 if (self._icon_name != "pin" or self._active) else 0.62
 
         if self._rsvg_handle is not None:
             ctx.save()
@@ -124,7 +129,7 @@ class HeaderIcon(Gtk.DrawingArea):
         cy = h / 2.0
         s = dim / 16.0
 
-        if self._icon_name == 'pin':
+        if self._icon_name == "pin":
             ctx.save()
             ctx.translate(cx, cy)
             if not self._active:
@@ -152,7 +157,7 @@ class HeaderIcon(Gtk.DrawingArea):
             ctx.restore()
             return False
 
-        if self._icon_name == 'update':
+        if self._icon_name == "update":
             # Upward arrow inside a subtle circle
             r = 6.2 * s
             ctx.set_line_width(max(1.3, 1.4 * s))
@@ -169,7 +174,7 @@ class HeaderIcon(Gtk.DrawingArea):
             ctx.stroke()
             return False
 
-        if self._icon_name == 'lock':
+        if self._icon_name == "lock":
             ctx.set_line_width(max(1.2, 1.4 * s))
             # Shackle arch
             ctx.arc(cx, cy - 1.6 * s, 2.6 * s, math.pi, 0.0)
@@ -184,14 +189,18 @@ class HeaderIcon(Gtk.DrawingArea):
             ctx.stroke()
             return False
 
-        if self._icon_name == 'external_link':
+        if self._icon_name == "external_link":
             ctx.set_line_width(max(1.3, 1.5 * s))
             # Open square (bottom-left)
             ctx.move_to(cx + 1.0 * s, cy - 4.8 * s)
             ctx.line_to(cx - 3.8 * s, cy - 4.8 * s)
-            ctx.arc_negative(cx - 3.8 * s, cy - 3.3 * s, 1.5 * s, -math.pi / 2.0, math.pi)
+            ctx.arc_negative(
+                cx - 3.8 * s, cy - 3.3 * s, 1.5 * s, -math.pi / 2.0, math.pi
+            )
             ctx.line_to(cx - 5.3 * s, cy + 3.8 * s)
-            ctx.arc_negative(cx - 3.8 * s, cy + 3.8 * s, 1.5 * s, math.pi, math.pi / 2.0)
+            ctx.arc_negative(
+                cx - 3.8 * s, cy + 3.8 * s, 1.5 * s, math.pi, math.pi / 2.0
+            )
             ctx.line_to(cx + 3.3 * s, cy + 5.3 * s)
             ctx.arc_negative(cx + 3.3 * s, cy + 3.8 * s, 1.5 * s, math.pi / 2.0, 0.0)
             ctx.line_to(cx + 4.8 * s, cy - 1.0 * s)

@@ -45,7 +45,14 @@ def _collect_period_timeline(
     today_net_val: float,
     today_date: datetime.date,
     t_iso: str,
-) -> Tuple[Tuple[BonusDayEntry, ...], List[Tuple[str, float]], List[datetime.date], bool, float, float]:
+) -> Tuple[
+    Tuple[BonusDayEntry, ...],
+    List[Tuple[str, float]],
+    List[datetime.date],
+    bool,
+    float,
+    float,
+]:
     """Extract past counted entries, bonus days, remaining dates, and achieved hours."""
     bonus_days: Tuple[BonusDayEntry, ...] = ()
     past_entries: List[Tuple[str, float]] = []
@@ -55,7 +62,9 @@ def _collect_period_timeline(
     if linked and linked.attendo_linked and linked.current_period is not None:
         cp = linked.current_period
         if cp.days:
-            prior_days = sorted([d for d in cp.days if d.date[:10] < t_iso], key=lambda d: d.date)
+            prior_days = sorted(
+                [d for d in cp.days if d.date[:10] < t_iso], key=lambda d: d.date
+            )
             today_attendo_days = [d for d in cp.days if d.date[:10] == t_iso]
             today_counted = any(d.counted for d in today_attendo_days)
             achieved_today_hours = max(
@@ -80,21 +89,38 @@ def _collect_period_timeline(
             p_start_tmp = _parse_iso_date_prefix(cp.start) or today_date
             prior_cnt = min(6, max(0, (today_date - p_start_tmp).days))
             per_prior = (achieved_prior_hours / prior_cnt) if prior_cnt > 0 else 0.0
-            past_entries = [((p_start_tmp + datetime.timedelta(days=i)).isoformat(), per_prior) for i in range(prior_cnt)]
+            past_entries = [
+                ((p_start_tmp + datetime.timedelta(days=i)).isoformat(), per_prior)
+                for i in range(prior_cnt)
+            ]
 
         rem_slot_count = max(0, 7 - len(past_entries))
-        remaining_dates = [today_date + datetime.timedelta(days=i) for i in range(rem_slot_count)]
-        return bonus_days, past_entries, remaining_dates, today_counted, achieved_prior_hours, achieved_today_hours
+        remaining_dates = [
+            today_date + datetime.timedelta(days=i) for i in range(rem_slot_count)
+        ]
+        return (
+            bonus_days,
+            past_entries,
+            remaining_dates,
+            today_counted,
+            achieved_prior_hours,
+            achieved_today_hours,
+        )
 
     achieved_prior_hours = (
-        max(0.0, (float(local.period.net_seconds) - float(local.today.net_seconds)) / 3600.0)
+        max(
+            0.0,
+            (float(local.period.net_seconds) - float(local.today.net_seconds)) / 3600.0,
+        )
         if local is not None
         else 0.0
     )
     achieved_today_hours = today_net_val / 3600.0
     p_start = _parse_iso_date_prefix(local.period_start) if local is not None else None
     if p_start is None:
-        fallback_dt = campus_now(datetime.datetime.combine(today_date, datetime.time(12, 0)))
+        fallback_dt = campus_now(
+            datetime.datetime.combine(today_date, datetime.time(12, 0))
+        )
         p_start = attendo_period_bounds(fallback_dt)[0]
     cal_dates = [p_start + datetime.timedelta(days=i) for i in range(7)]
     if cal_dates[0] <= today_date <= cal_dates[-1]:
@@ -104,7 +130,14 @@ def _collect_period_timeline(
         remaining_dates = [d for d in cal_dates if d >= today_date]
     else:
         remaining_dates = [today_date + datetime.timedelta(days=i) for i in range(7)]
-    return bonus_days, past_entries, remaining_dates, today_counted, achieved_prior_hours, achieved_today_hours
+    return (
+        bonus_days,
+        past_entries,
+        remaining_dates,
+        today_counted,
+        achieved_prior_hours,
+        achieved_today_hours,
+    )
 
 
 def _classify_working_dates(
@@ -115,8 +148,14 @@ def _classify_working_dates(
     skipped_dates: Iterable[str],
     unskipped_dates: Iterable[str],
     skip_off_days_in_period: bool,
-) -> Tuple[Dict[datetime.date, bool], Dict[datetime.date, bool], bool, List[datetime.date]]:
-    off_wd_set = {w for w in off_weekdays if isinstance(w, int) and not isinstance(w, bool) and 0 <= w <= 6}
+) -> Tuple[
+    Dict[datetime.date, bool], Dict[datetime.date, bool], bool, List[datetime.date]
+]:
+    off_wd_set = {
+        w
+        for w in off_weekdays
+        if isinstance(w, int) and not isinstance(w, bool) and 0 <= w <= 6
+    }
     skip_date_set = _clean_date_set(skipped_dates)
     unskip_date_set = _clean_date_set(unskipped_dates)
 
@@ -125,13 +164,25 @@ def _classify_working_dates(
     for d in remaining_dates:
         can_off = not (d == today_date and today_counted)
         can_toggle_off_map[d] = can_off
-        is_off_map[d] = False if not can_off else is_date_skipped(d, off_wd_set, skip_date_set, unskip_date_set)
+        is_off_map[d] = (
+            False
+            if not can_off
+            else is_date_skipped(d, off_wd_set, skip_date_set, unskip_date_set)
+        )
 
     today_is_off = is_off_map.get(
         today_date,
-        is_date_skipped(today_date, off_wd_set, skip_date_set, unskip_date_set) if not today_counted else False,
+        (
+            is_date_skipped(today_date, off_wd_set, skip_date_set, unskip_date_set)
+            if not today_counted
+            else False
+        ),
     )
-    working_dates = [d for d in remaining_dates if not is_off_map[d]] if skip_off_days_in_period else list(remaining_dates)
+    working_dates = (
+        [d for d in remaining_dates if not is_off_map[d]]
+        if skip_off_days_in_period
+        else list(remaining_dates)
+    )
     return can_toggle_off_map, is_off_map, today_is_off, working_dates
 
 
@@ -153,7 +204,10 @@ def _extract_manual_overrides(
             if isinstance(raw_v, int) and not isinstance(raw_v, bool) and raw_v > 0:
                 mins_val = raw_v
         if mins_val is not None:
-            clamped_m = max(MIN_MANUAL_DAILY_TARGET_MINUTES, min(MAX_MANUAL_DAILY_TARGET_MINUTES, mins_val))
+            clamped_m = max(
+                MIN_MANUAL_DAILY_TARGET_MINUTES,
+                min(MAX_MANUAL_DAILY_TARGET_MINUTES, mins_val),
+            )
             override_h[d] = clamped_m / 60.0
     return override_h
 
@@ -168,7 +222,10 @@ def _compute_today_effective_and_surplus(
         return (0.0, 0.0)
     if today_is_off:
         return (achieved_today_hours, achieved_today_hours)
-    return (max(today_target_hours, achieved_today_hours), max(0.0, achieved_today_hours - today_target_hours))
+    return (
+        max(today_target_hours, achieved_today_hours),
+        max(0.0, achieved_today_hours - today_target_hours),
+    )
 
 
 def _allocate_auto_targets(
@@ -184,7 +241,11 @@ def _allocate_auto_targets(
 ) -> Tuple[Dict[datetime.date, float], float, float, float, float, float, bool]:
     pinned_hours_all = sum(override_h[d] for d in working_dates if d in override_h)
     unpinned_all = [d for d in working_dates if d not in override_h]
-    today_auto_per_day = (max(0.0, rem_from_prior - pinned_hours_all) / len(unpinned_all)) if unpinned_all else 0.0
+    today_auto_per_day = (
+        (max(0.0, rem_from_prior - pinned_hours_all) / len(unpinned_all))
+        if unpinned_all
+        else 0.0
+    )
 
     if today_date not in working_dates:
         today_target_hours = 0.0
@@ -196,7 +257,10 @@ def _allocate_auto_targets(
         today_target_hours = today_auto_per_day
 
     today_effective, today_surplus = _compute_today_effective_and_surplus(
-        today_date in remaining_dates, today_is_off, today_target_hours, achieved_today_hours,
+        today_date in remaining_dates,
+        today_is_off,
+        today_target_hours,
+        achieved_today_hours,
     )
 
     future_working = [d for d in working_dates if d > today_date]
@@ -204,7 +268,9 @@ def _allocate_auto_targets(
     future_pinned_hours = sum(override_h[d] for d in future_working if d in override_h)
     future_unpinned = [d for d in future_working if d not in override_h]
     future_auto_per_day = (
-        max(0.0, rem_for_future - future_pinned_hours) / len(future_unpinned) if future_unpinned else 0.0
+        max(0.0, rem_for_future - future_pinned_hours) / len(future_unpinned)
+        if future_unpinned
+        else 0.0
     )
 
     slot_targets: Dict[datetime.date, float] = {}
@@ -218,14 +284,20 @@ def _allocate_auto_targets(
         else:
             slot_targets[d] = future_auto_per_day
 
-    auto_per_day_display = future_auto_per_day if future_unpinned else today_auto_per_day
-    any_auto_over_24h = (
-        (today_date in unpinned_all and today_auto_per_day > 24.0 + 1e-6)
-        or (bool(future_unpinned) and future_auto_per_day > 24.0 + 1e-6)
+    auto_per_day_display = (
+        future_auto_per_day if future_unpinned else today_auto_per_day
     )
+    any_auto_over_24h = (
+        today_date in unpinned_all and today_auto_per_day > 24.0 + 1e-6
+    ) or (bool(future_unpinned) and future_auto_per_day > 24.0 + 1e-6)
     return (
-        slot_targets, today_target_hours, today_effective, today_surplus,
-        auto_per_day_display, today_auto_per_day, any_auto_over_24h,
+        slot_targets,
+        today_target_hours,
+        today_effective,
+        today_surplus,
+        auto_per_day_display,
+        today_auto_per_day,
+        any_auto_over_24h,
     )
 
 
@@ -243,15 +315,28 @@ def _allocate_fixed_targets(
         min(MAX_MANUAL_DAILY_TARGET_MINUTES, int(manual_daily_target_minutes)),
     )
     fixed_h = clamped_fixed_min / 60.0
-    today_target_hours = override_h.get(today_date, fixed_h) if today_date in working_dates else 0.0
+    today_target_hours = (
+        override_h.get(today_date, fixed_h) if today_date in working_dates else 0.0
+    )
     today_effective, today_surplus = _compute_today_effective_and_surplus(
-        today_date in remaining_dates, today_is_off, today_target_hours, achieved_today_hours,
+        today_date in remaining_dates,
+        today_is_off,
+        today_target_hours,
+        achieved_today_hours,
     )
     slot_targets = {
         d: (0.0 if d not in working_dates else override_h.get(d, fixed_h))
         for d in remaining_dates
     }
-    return (slot_targets, today_target_hours, today_effective, today_surplus, fixed_h, fixed_h, False)
+    return (
+        slot_targets,
+        today_target_hours,
+        today_effective,
+        today_surplus,
+        fixed_h,
+        fixed_h,
+        False,
+    )
 
 
 def _build_period_slots(
@@ -268,24 +353,40 @@ def _build_period_slots(
     slots: List[PeriodDaySlot] = []
     for idx, (d_str, hrs) in enumerate(past_entries):
         d_obj = datetime.date.fromisoformat(d_str)
-        slots.append(PeriodDaySlot(
-            slot_index=idx, date=d_str, weekday=d_obj.weekday(), status='past_done',
-            counted=True, logged_hours=float(hrs), target_hours=float(hrs),
-            is_off=False, is_custom=False, is_editable=False, can_toggle_off=False,
-        ))
+        slots.append(
+            PeriodDaySlot(
+                slot_index=idx,
+                date=d_str,
+                weekday=d_obj.weekday(),
+                status="past_done",
+                counted=True,
+                logged_hours=float(hrs),
+                target_hours=float(hrs),
+                is_off=False,
+                is_custom=False,
+                is_editable=False,
+                can_toggle_off=False,
+            )
+        )
     for offset, d in enumerate(remaining_dates):
         idx = len(past_entries) + offset
-        is_today = (d == today_date)
+        is_today = d == today_date
         is_off = is_off_map[d]
-        slots.append(PeriodDaySlot(
-            slot_index=idx, date=d.isoformat(), weekday=d.weekday(),
-            status='today' if is_today else 'upcoming',
-            counted=bool(is_today and today_counted),
-            logged_hours=achieved_today_hours if is_today else 0.0,
-            target_hours=slot_targets.get(d, 0.0),
-            is_off=is_off, is_custom=(d in override_h) and not is_off,
-            is_editable=True, can_toggle_off=can_toggle_off_map[d],
-        ))
+        slots.append(
+            PeriodDaySlot(
+                slot_index=idx,
+                date=d.isoformat(),
+                weekday=d.weekday(),
+                status="today" if is_today else "upcoming",
+                counted=bool(is_today and today_counted),
+                logged_hours=achieved_today_hours if is_today else 0.0,
+                target_hours=slot_targets.get(d, 0.0),
+                is_off=is_off,
+                is_custom=(d in override_h) and not is_off,
+                is_editable=True,
+                can_toggle_off=can_toggle_off_map[d],
+            )
+        )
     return slots
 
 
@@ -307,39 +408,88 @@ def compute_period_goals_plan(
     """Compute the full chronological 7-slot period plan, bonus days, surplus, and validation."""
     t_iso = today_iso or formatting.campus_today().isoformat()
     today_date = datetime.date.fromisoformat(t_iso)
-    effective_target, attendo_min = resolve_effective_period_target(fallback_target_hours, linked)
+    effective_target, attendo_min = resolve_effective_period_target(
+        fallback_target_hours, linked
+    )
     today_net_val = _resolve_today_net_seconds(local, linked, today_net_sec)
 
-    bonus_days, past_entries, remaining_dates, today_counted, achieved_prior_hours, achieved_today_hours = (
-        _collect_period_timeline(local, linked, today_net_val, today_date, t_iso)
+    (
+        bonus_days,
+        past_entries,
+        remaining_dates,
+        today_counted,
+        achieved_prior_hours,
+        achieved_today_hours,
+    ) = _collect_period_timeline(local, linked, today_net_val, today_date, t_iso)
+    can_toggle_off_map, is_off_map, today_is_off, working_dates = (
+        _classify_working_dates(
+            remaining_dates,
+            today_date,
+            today_counted,
+            off_weekdays,
+            skipped_dates,
+            unskipped_dates,
+            skip_off_days_in_period,
+        )
     )
-    can_toggle_off_map, is_off_map, today_is_off, working_dates = _classify_working_dates(
-        remaining_dates, today_date, today_counted,
-        off_weekdays, skipped_dates, unskipped_dates, skip_off_days_in_period,
+    override_h = _extract_manual_overrides(
+        working_dates, date_daily_targets, manual_daily_targets
     )
-    override_h = _extract_manual_overrides(working_dates, date_daily_targets, manual_daily_targets)
     rem_from_prior = max(0.0, effective_target - achieved_prior_hours)
 
     if not manual_daily_target_enabled:
-        slot_targets, today_target_hours, today_effective, today_surplus, auto_per_day_display, today_auto_per_day, any_auto_over_24h = (
-            _allocate_auto_targets(
-                remaining_dates, working_dates, override_h, today_date, today_is_off,
-                effective_target, achieved_prior_hours, achieved_today_hours, rem_from_prior,
-            )
+        (
+            slot_targets,
+            today_target_hours,
+            today_effective,
+            today_surplus,
+            auto_per_day_display,
+            today_auto_per_day,
+            any_auto_over_24h,
+        ) = _allocate_auto_targets(
+            remaining_dates,
+            working_dates,
+            override_h,
+            today_date,
+            today_is_off,
+            effective_target,
+            achieved_prior_hours,
+            achieved_today_hours,
+            rem_from_prior,
         )
     else:
-        slot_targets, today_target_hours, today_effective, today_surplus, auto_per_day_display, today_auto_per_day, any_auto_over_24h = (
-            _allocate_fixed_targets(
-                remaining_dates, working_dates, override_h, today_date, today_is_off,
-                achieved_today_hours, manual_daily_target_minutes,
-            )
+        (
+            slot_targets,
+            today_target_hours,
+            today_effective,
+            today_surplus,
+            auto_per_day_display,
+            today_auto_per_day,
+            any_auto_over_24h,
+        ) = _allocate_fixed_targets(
+            remaining_dates,
+            working_dates,
+            override_h,
+            today_date,
+            today_is_off,
+            achieved_today_hours,
+            manual_daily_target_minutes,
         )
 
     slots = _build_period_slots(
-        past_entries, remaining_dates, today_date, today_counted,
-        achieved_today_hours, slot_targets, is_off_map, can_toggle_off_map, override_h,
+        past_entries,
+        remaining_dates,
+        today_date,
+        today_counted,
+        achieved_today_hours,
+        slot_targets,
+        is_off_map,
+        can_toggle_off_map,
+        override_h,
     )
-    planned_future_hours = sum(s.target_hours for s in slots if s.status == 'upcoming' and not s.is_off)
+    planned_future_hours = sum(
+        s.target_hours for s in slots if s.status == "upcoming" and not s.is_off
+    )
     planned_total_hours = achieved_prior_hours + today_effective + planned_future_hours
     shortfall_raw = max(0.0, effective_target - planned_total_hours)
     shortfall_hours = 0.0 if shortfall_raw < 1e-3 else shortfall_raw
@@ -350,13 +500,13 @@ def compute_period_goals_plan(
     exceeds_24h = any_auto_over_24h or no_working
 
     if no_working:
-        invalid_reason, is_valid = 'no_working_days', False
+        invalid_reason, is_valid = "no_working_days", False
     elif exceeds_24h:
-        invalid_reason, is_valid = 'exceeds_24h', False
+        invalid_reason, is_valid = "exceeds_24h", False
     elif shortfall_hours > 0.0:
-        invalid_reason, is_valid = 'shortfall', False
+        invalid_reason, is_valid = "shortfall", False
     else:
-        invalid_reason, is_valid = '', True
+        invalid_reason, is_valid = "", True
 
     return PeriodGoalsPlan(
         attendo_min_hours=attendo_min,

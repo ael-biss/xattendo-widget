@@ -18,33 +18,42 @@ from xattendo_widget.services.browser_cookies.embedded import (
     read_embedded_attendo_tokens as _read_embedded_attendo_tokens,
     read_embedded_intra_cookie_jar as _read_embedded_intra_cookie_jar,
 )
-from xattendo_widget.services.browser_cookies.firefox import _firefox_profiles, read_firefox_cookies
-from xattendo_widget.services.browser_cookies.sqlite_utils import browser_order as _browser_order
+from xattendo_widget.services.browser_cookies.firefox import (
+    _firefox_profiles,
+    read_firefox_cookies,
+)
+from xattendo_widget.services.browser_cookies.sqlite_utils import (
+    browser_order as _browser_order,
+)
 
 
-def read_attendo_tokens(browser_pref: str = 'auto') -> List[str]:
+def read_attendo_tokens(browser_pref: str = "auto") -> List[str]:
     """Return unexpired Attendo student_token values across configured browsers."""
     tokens: List[str] = []
     for browser in _browser_order(browser_pref):
         cookies = (
-            read_firefox_cookies(('attendo.1337.ma',), profiles_fn=_firefox_profiles)
-            if browser == 'firefox'
-            else read_chromium_cookies(browser, ('attendo.1337.ma',), cookie_files_fn=_chromium_cookie_files)
+            read_firefox_cookies(("attendo.1337.ma",), profiles_fn=_firefox_profiles)
+            if browser == "firefox"
+            else read_chromium_cookies(
+                browser, ("attendo.1337.ma",), cookie_files_fn=_chromium_cookie_files
+            )
         )
-        for c in sorted(cookies, key=lambda x: x.expires or float('inf'), reverse=True):
-            if c.name == 'student_token' and c.value and c.value not in tokens:
+        for c in sorted(cookies, key=lambda x: x.expires or float("inf"), reverse=True):
+            if c.name == "student_token" and c.value and c.value not in tokens:
                 tokens.append(c.value)
     return tokens
 
 
-def read_intra_cookie_jars(browser_pref: str = 'auto') -> List[CookieJar]:
+def read_intra_cookie_jars(browser_pref: str = "auto") -> List[CookieJar]:
     """Return one CookieJar per browser profile containing unexpired 42 Intra cookies."""
     jars: List[CookieJar] = []
     for browser in _browser_order(browser_pref):
         batches = (
-            [read_firefox_cookies(('42.fr',), profiles_fn=_firefox_profiles)]
-            if browser == 'firefox'
-            else read_chromium_cookies_by_profile(browser, ('42.fr',), cookie_files_fn=_chromium_cookie_files)
+            [read_firefox_cookies(("42.fr",), profiles_fn=_firefox_profiles)]
+            if browser == "firefox"
+            else read_chromium_cookies_by_profile(
+                browser, ("42.fr",), cookie_files_fn=_chromium_cookie_files
+            )
         )
         for cookies in batches:
             if cookies:
@@ -57,11 +66,17 @@ def read_intra_cookie_jars(browser_pref: str = 'auto') -> List[CookieJar]:
 
 
 def read_embedded_attendo_tokens(db_path: Optional[Path] = None) -> List[str]:
-    return _read_embedded_attendo_tokens(db_path=db_path, default_db=EMBEDDED_WEB_COOKIE_DB)
+    return _read_embedded_attendo_tokens(
+        db_path=db_path, default_db=EMBEDDED_WEB_COOKIE_DB
+    )
 
 
-def read_embedded_intra_cookie_jar(db_path: Optional[Path] = None) -> Optional[CookieJar]:
-    return _read_embedded_intra_cookie_jar(db_path=db_path, default_db=EMBEDDED_WEB_COOKIE_DB)
+def read_embedded_intra_cookie_jar(
+    db_path: Optional[Path] = None,
+) -> Optional[CookieJar]:
+    return _read_embedded_intra_cookie_jar(
+        db_path=db_path, default_db=EMBEDDED_WEB_COOKIE_DB
+    )
 
 
 def clear_embedded_web_cookies(db_path: Optional[Path] = None) -> None:
@@ -69,16 +84,16 @@ def clear_embedded_web_cookies(db_path: Optional[Path] = None) -> None:
 
 
 __all__ = [
-    'EMBEDDED_WEB_COOKIE_DB',
-    '_firefox_profiles',
-    '_chromium_cookie_files',
-    '_derive_chromium_key',
-    '_read_chromium_db_version',
-    '_browser_order',
-    'decrypt_chromium_value',
-    'read_attendo_tokens',
-    'read_intra_cookie_jars',
-    'read_embedded_attendo_tokens',
-    'read_embedded_intra_cookie_jar',
-    'clear_embedded_web_cookies',
+    "EMBEDDED_WEB_COOKIE_DB",
+    "_firefox_profiles",
+    "_chromium_cookie_files",
+    "_derive_chromium_key",
+    "_read_chromium_db_version",
+    "_browser_order",
+    "decrypt_chromium_value",
+    "read_attendo_tokens",
+    "read_intra_cookie_jars",
+    "read_embedded_attendo_tokens",
+    "read_embedded_intra_cookie_jar",
+    "clear_embedded_web_cookies",
 ]

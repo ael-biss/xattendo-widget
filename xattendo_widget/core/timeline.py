@@ -39,7 +39,10 @@ def build_day_active_segments(
             start_hour = max(0, (s_dt.hour // 2) * 2)
 
         locks = clip_and_merge_intervals(
-            [(float(iv[0]), (float(iv[1]) if iv[1] is not None else None)) for iv in sess.intervals],
+            [
+                (float(iv[0]), (float(iv[1]) if iv[1] is not None else None))
+                for iv in sess.intervals
+            ],
             lo,
             hi,
         )

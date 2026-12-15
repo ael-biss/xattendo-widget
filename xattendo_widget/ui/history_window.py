@@ -3,8 +3,9 @@
 from typing import Callable, Optional
 
 import gi
-gi.require_version('Gtk', '3.0')
-gi.require_version('Gdk', '3.0')
+
+gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
 from gi.repository import Gdk, Gtk
 
 from xattendo_widget.core.calculator import campus_today
@@ -33,15 +34,15 @@ class HistoryWindow(Gtk.Window):
         self.on_refresh = on_refresh
         self._local: Optional[LocalTrackerSnapshot] = None
         self._linked: Optional[LinkedAccountsState] = None
-        self._active_tab: str = 'sessions'  # 'sessions' | 'periods' | 'locks'
+        self._active_tab: str = "sessions"  # 'sessions' | 'periods' | 'locks'
 
         self.set_default_size(780, 560)
         self.set_resizable(True)
         self.set_position(Gtk.WindowPosition.CENTER)
-        self.get_style_context().add_class('xattendo-window')
+        self.get_style_context().add_class("xattendo-window")
 
-        self.connect('delete-event', self._on_delete)
-        self.connect('key-press-event', self._on_key_press)
+        self.connect("delete-event", self._on_delete)
+        self.connect("key-press-event", self._on_key_press)
 
         root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
         root.set_border_width(18)
@@ -49,45 +50,47 @@ class HistoryWindow(Gtk.Window):
 
         # Header
         header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-        pixbuf = load_state_icon(24, 'normal')
+        pixbuf = load_state_icon(24, "normal")
         if pixbuf:
             header.pack_start(Gtk.Image.new_from_pixbuf(pixbuf), False, False, 0)
 
         title_col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
         self.title_lbl = Gtk.Label(xalign=0)
-        self.title_lbl.get_style_context().add_class('xattendo-title')
+        self.title_lbl.get_style_context().add_class("xattendo-title")
         self.sub_lbl = Gtk.Label(xalign=0)
-        self.sub_lbl.get_style_context().add_class('xattendo-subtitle')
+        self.sub_lbl.get_style_context().add_class("xattendo-subtitle")
         title_col.pack_start(self.title_lbl, False, False, 0)
         title_col.pack_start(self.sub_lbl, False, False, 0)
         header.pack_start(title_col, True, True, 0)
 
         self.refresh_btn = Gtk.Button()
-        self.refresh_btn.get_style_context().add_class('xattendo-btn')
+        self.refresh_btn.get_style_context().add_class("xattendo-btn")
         self.refresh_btn.set_valign(Gtk.Align.CENTER)
-        self.refresh_btn.connect('clicked', lambda *_: self.on_refresh())
+        self.refresh_btn.connect("clicked", lambda *_: self.on_refresh())
         header.pack_end(self.refresh_btn, False, False, 0)
 
         self.close_btn = Gtk.Button()
-        self.close_btn.get_style_context().add_class('xattendo-btn-primary')
+        self.close_btn.get_style_context().add_class("xattendo-btn-primary")
         self.close_btn.set_valign(Gtk.Align.CENTER)
-        self.close_btn.connect('clicked', lambda *_: self.hide())
+        self.close_btn.connect("clicked", lambda *_: self.hide())
         header.pack_end(self.close_btn, False, False, 4)
         root.pack_start(header, False, False, 0)
 
         # Tab switcher
         tabs = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         self.tab_sessions_btn = Gtk.Button()
-        self.tab_sessions_btn.get_style_context().add_class('xattendo-tab-btn')
-        self.tab_sessions_btn.connect('clicked', lambda *_: self._switch_tab('sessions'))
+        self.tab_sessions_btn.get_style_context().add_class("xattendo-tab-btn")
+        self.tab_sessions_btn.connect(
+            "clicked", lambda *_: self._switch_tab("sessions")
+        )
 
         self.tab_periods_btn = Gtk.Button()
-        self.tab_periods_btn.get_style_context().add_class('xattendo-tab-btn')
-        self.tab_periods_btn.connect('clicked', lambda *_: self._switch_tab('periods'))
+        self.tab_periods_btn.get_style_context().add_class("xattendo-tab-btn")
+        self.tab_periods_btn.connect("clicked", lambda *_: self._switch_tab("periods"))
 
         self.tab_locks_btn = Gtk.Button()
-        self.tab_locks_btn.get_style_context().add_class('xattendo-tab-btn')
-        self.tab_locks_btn.connect('clicked', lambda *_: self._switch_tab('locks'))
+        self.tab_locks_btn.get_style_context().add_class("xattendo-tab-btn")
+        self.tab_locks_btn.connect("clicked", lambda *_: self._switch_tab("locks"))
 
         tabs.pack_start(self.tab_sessions_btn, False, False, 0)
         tabs.pack_start(self.tab_periods_btn, False, False, 0)
@@ -96,13 +99,13 @@ class HistoryWindow(Gtk.Window):
 
         # Summary banner
         self.summary_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-        self.summary_card.get_style_context().add_class('xattendo-section')
+        self.summary_card.get_style_context().add_class("xattendo-section")
         self.summary_title = Gtk.Label(xalign=0)
-        self.summary_title.get_style_context().add_class('xattendo-section-title')
+        self.summary_title.get_style_context().add_class("xattendo-section-title")
         self.summary_detail = Gtk.Label(xalign=0)
-        self.summary_detail.get_style_context().add_class('xattendo-field-label')
+        self.summary_detail.get_style_context().add_class("xattendo-field-label")
         self.summary_progress = Gtk.ProgressBar()
-        self.summary_progress.get_style_context().add_class('xattendo-progress')
+        self.summary_progress.get_style_context().add_class("xattendo-progress")
         self.summary_card.pack_start(self.summary_title, False, False, 0)
         self.summary_card.pack_start(self.summary_detail, False, False, 0)
         self.summary_card.pack_start(self.summary_progress, False, False, 2)
@@ -110,7 +113,7 @@ class HistoryWindow(Gtk.Window):
 
         # Column headers
         self.hdr_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-        self.hdr_row.get_style_context().add_class('xattendo-sched-header')
+        self.hdr_row.get_style_context().add_class("xattendo-sched-header")
         root.pack_start(self.hdr_row, False, False, 0)
 
         # Scrollable rows
@@ -143,13 +146,13 @@ class HistoryWindow(Gtk.Window):
 
     def apply_language(self, lang: str) -> None:
         apply_rtl_layout(self, is_rtl(lang))
-        self.set_title(tr(lang, 'history_win_title'))
-        self.title_lbl.set_text(tr(lang, 'history_header_title'))
-        self.tab_sessions_btn.set_label(tr(lang, 'tab_sessions'))
-        self.tab_periods_btn.set_label(tr(lang, 'tab_periods'))
-        self.tab_locks_btn.set_label(tr(lang, 'tab_locks'))
-        self.refresh_btn.set_label(tr(lang, 'refresh'))
-        self.close_btn.set_label(tr(lang, 'close'))
+        self.set_title(tr(lang, "history_win_title"))
+        self.title_lbl.set_text(tr(lang, "history_header_title"))
+        self.tab_sessions_btn.set_label(tr(lang, "tab_sessions"))
+        self.tab_periods_btn.set_label(tr(lang, "tab_periods"))
+        self.tab_locks_btn.set_label(tr(lang, "tab_locks"))
+        self.refresh_btn.set_label(tr(lang, "refresh"))
+        self.close_btn.set_label(tr(lang, "close"))
         self._render()
 
     def open_window(
@@ -176,25 +179,27 @@ class HistoryWindow(Gtk.Window):
     def _render(self) -> None:
         lang = self._lang()
         for btn, tab_id in (
-            (self.tab_sessions_btn, 'sessions'),
-            (self.tab_periods_btn, 'periods'),
-            (self.tab_locks_btn, 'locks'),
+            (self.tab_sessions_btn, "sessions"),
+            (self.tab_periods_btn, "periods"),
+            (self.tab_locks_btn, "locks"),
         ):
             ctx = btn.get_style_context()
             if self._active_tab == tab_id:
-                ctx.add_class('active')
+                ctx.add_class("active")
             else:
-                ctx.remove_class('active')
+                ctx.remove_class("active")
 
         if self._linked and self._linked.login:
-            self.sub_lbl.set_text(f'{self._linked.login} · {campus_today().isoformat()}')
+            self.sub_lbl.set_text(
+                f"{self._linked.login} · {campus_today().isoformat()}"
+            )
         else:
-            self.sub_lbl.set_text(tr(lang, 'history_header_sub_default'))
+            self.sub_lbl.set_text(tr(lang, "history_header_sub_default"))
 
         cols = {
-            'sessions': SESSION_COLUMNS,
-            'periods': PERIOD_COLUMNS,
-            'locks': LOCK_COLUMNS,
+            "sessions": SESSION_COLUMNS,
+            "periods": PERIOD_COLUMNS,
+            "locks": LOCK_COLUMNS,
         }[self._active_tab]
 
         for child in self.hdr_row.get_children():
@@ -202,19 +207,18 @@ class HistoryWindow(Gtk.Window):
         for key, width, _ in cols:
             lbl = Gtk.Label(label=tr(lang, key), xalign=0.5)
             lbl.set_size_request(width, -1)
-            lbl.get_style_context().add_class('xattendo-sched-th')
+            lbl.get_style_context().add_class("xattendo-sched-th")
             self.hdr_row.pack_start(lbl, True, True, 0)
         self.hdr_row.show_all()
 
         for child in self.rows_box.get_children():
             self.rows_box.remove(child)
 
-        if self._active_tab == 'sessions':
+        if self._active_tab == "sessions":
             render_sessions(self, lang)
-        elif self._active_tab == 'periods':
+        elif self._active_tab == "periods":
             render_periods(self, lang)
         else:
             render_locks(self, lang)
 
         self.rows_box.show_all()
-

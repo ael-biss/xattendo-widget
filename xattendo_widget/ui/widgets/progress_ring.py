@@ -5,8 +5,9 @@ from typing import Tuple
 
 import cairo
 import gi
-gi.require_version('Gtk', '3.0')
-gi.require_version('Gdk', '3.0')
+
+gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
 from gi.repository import Gdk, Gtk
 
 from xattendo_widget.models import parse_hex_color
@@ -19,13 +20,17 @@ class ProgressRing(Gtk.DrawingArea):
         super().__init__()
         self._size = size
         self._fraction = 0.0
-        self._state = 'active'  # 'active' | 'locked' | 'done'
+        self._state = "active"  # 'active' | 'locked' | 'done'
         self.set_size_request(size, size)
-        self.connect('draw', self._on_draw)
+        self.connect("draw", self._on_draw)
 
     def set_state(self, fraction: float, state: str) -> None:
         clamped = max(0.0, min(1.0, float(fraction)))
-        norm_state = state if state in ('active', 'locked', 'done', 'off', 'alert', 'alert_bright') else 'active'
+        norm_state = (
+            state
+            if state in ("active", "locked", "done", "off", "alert", "alert_bright")
+            else "active"
+        )
         if norm_state != self._state or abs(clamped - self._fraction) >= 0.005:
             self._fraction = clamped
             self._state = norm_state
@@ -46,13 +51,13 @@ class ProgressRing(Gtk.DrawingArea):
         ctx.set_antialias(cairo.ANTIALIAS_BEST)
 
         # Track circle
-        track_alpha = 0.35 if self._state == 'alert_bright' else 0.22
+        track_alpha = 0.35 if self._state == "alert_bright" else 0.22
         ctx.set_source_rgba(0.910, 0.933, 0.973, track_alpha)
         ctx.set_line_width(stroke_w)
         ctx.arc(cx, cy, radius, 0, 2.0 * math.pi)
         ctx.stroke()
 
-        if self._state == 'done':
+        if self._state == "done":
             # Full mint/emerald green ring + checkmark (#ACF0C9)
             ctx.set_source_rgb(0.675, 0.941, 0.788)  # #ACF0C9
             ctx.set_line_width(stroke_w)
@@ -69,13 +74,13 @@ class ProgressRing(Gtk.DrawingArea):
             return False
 
         # Active (#4FB3FF), Locked (#FBD876), Off (#DEEAAA), Alert (#ef4444 / #ffffff)
-        if self._state == 'alert_bright':
+        if self._state == "alert_bright":
             r, g, b = (1.0, 1.0, 1.0)
-        elif self._state == 'alert':
+        elif self._state == "alert":
             r, g, b = (0.937, 0.267, 0.267)
-        elif self._state == 'locked':
+        elif self._state == "locked":
             r, g, b = (0.984, 0.847, 0.463)  # #FBD876
-        elif self._state == 'off':
+        elif self._state == "off":
             r, g, b = (0.871, 0.918, 0.667)  # #DEEAAA
         else:
             r, g, b = (0.310, 0.702, 1.000)  # #4FB3FF

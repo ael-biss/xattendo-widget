@@ -20,9 +20,9 @@ def is_soup_cookie_expired(cookie) -> bool:
     if exp is None:
         return False
     try:
-        if hasattr(exp, 'to_time_t'):
+        if hasattr(exp, "to_time_t"):
             return int(exp.to_time_t()) <= int(time.time())
-        if hasattr(exp, 'to_unix'):
+        if hasattr(exp, "to_unix"):
             return int(exp.to_unix()) <= int(time.time())
     except Exception:
         pass
@@ -34,9 +34,9 @@ def extract_attendo_token(cookies) -> str:
     for c in cookies:
         if is_soup_cookie_expired(c):
             continue
-        if c.get_name() == 'student_token' and c.get_value():
+        if c.get_name() == "student_token" and c.get_value():
             return str(c.get_value()).strip()
-    return ''
+    return ""
 
 
 def collect_unexpired_cookie_pairs(cookies) -> List[Tuple[str, str]]:
@@ -52,8 +52,8 @@ def collect_unexpired_cookie_pairs(cookies) -> List[Tuple[str, str]]:
 def build_signed_in_intra_cookie(uri: str, pairs: List[Tuple[str, str]]) -> str:
     """Return formatted Cookie header only when URI is signed-in Intra with a session cookie."""
     if is_attendo_login_uri(uri):
-        return ''
+        return ""
     cookie_hdr = format_cookie_header(pairs)
     if is_signed_in_intra_uri(uri) and cookie_hdr and has_intra_session_cookie(pairs):
         return cookie_hdr
-    return ''
+    return ""

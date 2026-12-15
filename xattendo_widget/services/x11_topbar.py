@@ -37,15 +37,16 @@ from xattendo_widget.services.x11_bindings import (
     is_x11_session,
     set_xi_mask,
 )
+
 try:
     import gi
-    gi.require_version('GLib', '2.0')
-    gi.require_version('Gio', '2.0')
+
+    gi.require_version("GLib", "2.0")
+    gi.require_version("Gio", "2.0")
     from gi.repository import Gio, GLib
 except (ImportError, ValueError):
     Gio = None
     GLib = None
-
 
 
 class X11TopBarInputMonitor:
@@ -105,7 +106,7 @@ class X11TopBarInputMonitor:
         err_base = ctypes.c_int(0)
         if not libx11.XQueryExtension(
             dpy,
-            b'XInputExtension',
+            b"XInputExtension",
             ctypes.byref(xi_opcode),
             ctypes.byref(ev_base),
             ctypes.byref(err_base),
@@ -115,7 +116,11 @@ class X11TopBarInputMonitor:
 
         major = ctypes.c_int(2)
         minor = ctypes.c_int(2)
-        if libxi.XIQueryVersion(dpy, ctypes.byref(major), ctypes.byref(minor)) != X_SUCCESS or major.value < 2:
+        if (
+            libxi.XIQueryVersion(dpy, ctypes.byref(major), ctypes.byref(minor))
+            != X_SUCCESS
+            or major.value < 2
+        ):
             libx11.XCloseDisplay(dpy)
             return False
 
@@ -141,9 +146,9 @@ class X11TopBarInputMonitor:
         self._root = root
         self._xi_opcode = xi_opcode.value
 
-        self._atom_active_win = libx11.XInternAtom(dpy, b'_NET_ACTIVE_WINDOW', 0)
-        self._atom_wm_state = libx11.XInternAtom(dpy, b'_NET_WM_STATE', 0)
-        self._atom_fullscreen = libx11.XInternAtom(dpy, b'_NET_WM_STATE_FULLSCREEN', 0)
+        self._atom_active_win = libx11.XInternAtom(dpy, b"_NET_ACTIVE_WINDOW", 0)
+        self._atom_wm_state = libx11.XInternAtom(dpy, b"_NET_WM_STATE", 0)
+        self._atom_fullscreen = libx11.XInternAtom(dpy, b"_NET_WM_STATE_FULLSCREEN", 0)
 
         fd = libx11.XConnectionNumber(dpy)
         self._io_watch_id = GLib.io_add_watch(
@@ -162,10 +167,10 @@ class X11TopBarInputMonitor:
         try:
             self._dbus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
             self._dbus_sub_id = self._dbus.signal_subscribe(
-                'org.gnome.ScreenSaver',
-                'org.gnome.ScreenSaver',
-                'ActiveChanged',
-                '/org/gnome/ScreenSaver',
+                "org.gnome.ScreenSaver",
+                "org.gnome.ScreenSaver",
+                "ActiveChanged",
+                "/org/gnome/ScreenSaver",
                 None,
                 Gio.DBusSignalFlags.NONE,
                 self._on_dbus_screensaver_signal,
@@ -230,7 +235,9 @@ class X11TopBarInputMonitor:
         bytes_after = ctypes.c_ulong(0)
         prop = ctypes.c_void_p(0)
 
-        prev_handler = libx11.XSetErrorHandler(ctypes.cast(_IGNORE_ERROR_CB, ctypes.c_void_p))
+        prev_handler = libx11.XSetErrorHandler(
+            ctypes.cast(_IGNORE_ERROR_CB, ctypes.c_void_p)
+        )
         try:
             status = libx11.XGetWindowProperty(
                 dpy,

@@ -4,9 +4,10 @@ import os
 from typing import Optional
 
 import gi
-gi.require_version('Gtk', '3.0')
-gi.require_version('Gdk', '3.0')
-gi.require_version('GdkPixbuf', '2.0')
+
+gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
+gi.require_version("GdkPixbuf", "2.0")
 from gi.repository import Gdk, GdkPixbuf, Gtk
 
 from xattendo_widget.constants import ALERT_ICON_PATH, DEFAULT_ICON_PATH, DONE_ICON_PATH
@@ -20,10 +21,10 @@ def enable_rgba(window: Gtk.Window) -> None:
         window.set_visual(visual)
 
 
-def load_state_icon(size: int, state: str = 'normal') -> Optional[GdkPixbuf.Pixbuf]:
-    if state == 'done':
+def load_state_icon(size: int, state: str = "normal") -> Optional[GdkPixbuf.Pixbuf]:
+    if state == "done":
         path = DONE_ICON_PATH
-    elif state == 'alert':
+    elif state == "alert":
         path = ALERT_ICON_PATH
     else:
         path = DEFAULT_ICON_PATH
@@ -47,7 +48,9 @@ def apply_rtl_layout(root: Gtk.Widget, rtl: bool, ltr_widgets=()) -> None:
             return
         widget.set_direction(direction)
         if isinstance(widget, Gtk.Label) and widget.get_line_wrap():
-            widget.set_justify(Gtk.Justification.RIGHT if rtl else Gtk.Justification.LEFT)
+            widget.set_justify(
+                Gtk.Justification.RIGHT if rtl else Gtk.Justification.LEFT
+            )
         if isinstance(widget, Gtk.Container):
             for child in widget.get_children():
                 _walk(child)

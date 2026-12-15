@@ -5,8 +5,9 @@ import time
 from typing import Dict, Optional
 
 import gi
-gi.require_version('Gtk', '3.0')
-gi.require_version('Gdk', '3.0')
+
+gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
 from gi.repository import Gdk, GLib, Gtk
 
 
@@ -16,7 +17,11 @@ class PopupHoverController:
     def __init__(self, popup) -> None:
         self.popup = popup
         self.card_boxes: Dict[str, Gtk.Box] = {}
-        self.card_hovered: Dict[str, bool] = {'today': False, 'period': False, 'attendo': False}
+        self.card_hovered: Dict[str, bool] = {
+            "today": False,
+            "period": False,
+            "attendo": False,
+        }
         self.peek_source_id: Optional[int] = None
         self._peek_start_mono: float = 0.0
         self._hand_cursor: Optional[Gdk.Cursor] = None
@@ -27,9 +32,9 @@ class PopupHoverController:
             | Gdk.EventMask.ENTER_NOTIFY_MASK
             | Gdk.EventMask.LEAVE_NOTIFY_MASK
         )
-        widget.connect('enter-notify-event', self.on_child_pointer_event)
-        widget.connect('motion-notify-event', self.on_child_pointer_event)
-        widget.connect('leave-notify-event', self.on_child_pointer_event)
+        widget.connect("enter-notify-event", self.on_child_pointer_event)
+        widget.connect("motion-notify-event", self.on_child_pointer_event)
+        widget.connect("leave-notify-event", self.on_child_pointer_event)
 
     def on_child_pointer_event(self, _widget, _event) -> bool:
         self.popup._update_hover_from_pointer()
@@ -40,14 +45,18 @@ class PopupHoverController:
         return False
 
     def on_window_leave(self, _widget, event) -> bool:
-        if event is not None and event.window == self.popup.get_window() and event.detail != Gdk.NotifyType.INFERIOR:
+        if (
+            event is not None
+            and event.window == self.popup.get_window()
+            and event.detail != Gdk.NotifyType.INFERIOR
+        ):
             self.reset_hover_states()
         else:
             self.popup._update_hover_from_pointer()
         return False
 
     def update_hover_at_point(self, px: float, py: float) -> Optional[str]:
-        if self.popup._active_page != 'overview':
+        if self.popup._active_page != "overview":
             gdk_win = self.popup.get_window()
             if gdk_win is not None:
                 gdk_win.set_cursor(None)
@@ -63,14 +72,16 @@ class PopupHoverController:
                 hovered_card = name
                 break
 
-        for name in ('today', 'period', 'attendo'):
+        for name in ("today", "period", "attendo"):
             self.set_card_hovered(name, name == hovered_card)
 
         gdk_win = self.popup.get_window()
         if gdk_win is not None:
             if hovered_card is not None:
                 if self._hand_cursor is None:
-                    self._hand_cursor = Gdk.Cursor.new_from_name(self.popup.get_display(), 'pointer')
+                    self._hand_cursor = Gdk.Cursor.new_from_name(
+                        self.popup.get_display(), "pointer"
+                    )
                 gdk_win.set_cursor(self._hand_cursor)
             else:
                 gdk_win.set_cursor(None)
@@ -92,7 +103,7 @@ class PopupHoverController:
         return False
 
     def wrap_hover_card(self, card_name: str, card_box: Gtk.Box) -> Gtk.EventBox:
-        card_box.get_style_context().add_class('xattendo-hover-card')
+        card_box.get_style_context().add_class("xattendo-hover-card")
         self.card_boxes[card_name] = card_box
 
         ev = Gtk.EventBox()
@@ -115,17 +126,17 @@ class PopupHoverController:
         if box is not None:
             ctx = box.get_style_context()
             if val:
-                ctx.add_class('hovered')
+                ctx.add_class("hovered")
             else:
-                ctx.remove_class('hovered')
+                ctx.remove_class("hovered")
 
-        if card_name == 'today':
+        if card_name == "today":
             self.popup.daily_progress.set_hovered(val)
             self.popup._render_today_card()
-        elif card_name == 'period':
+        elif card_name == "period":
             self.popup.period_progress.set_hovered(val)
             self.popup._render_period_card()
-        elif card_name == 'attendo':
+        elif card_name == "attendo":
             self.popup.days_bar.set_show_labels(val)
             self.popup._render_attendo_card()
 
@@ -133,22 +144,22 @@ class PopupHoverController:
         if self.peek_source_id is not None:
             GLib.source_remove(self.peek_source_id)
             self.peek_source_id = None
-        box = self.card_boxes.get('today')
+        box = self.card_boxes.get("today")
         if box is not None:
-            box.get_style_context().remove_class('peek')
+            box.get_style_context().remove_class("peek")
         self.popup.daily_progress.set_peek_alpha(0.0)
 
     def start_peek_animation(self) -> None:
         self.stop_peek_animation()
         if (
-            self.popup._active_page != 'overview'
+            self.popup._active_page != "overview"
             or self.popup.is_force_update_active
             or any(self.card_hovered.values())
         ):
             return
-        box = self.card_boxes.get('today')
+        box = self.card_boxes.get("today")
         if box is not None:
-            box.get_style_context().add_class('peek')
+            box.get_style_context().add_class("peek")
         self._peek_start_mono = time.monotonic()
         self.popup.daily_progress.set_peek_alpha(0.25)
         self.peek_source_id = GLib.timeout_add(30, self._on_peek_step)
@@ -166,7 +177,7 @@ class PopupHoverController:
         return True
 
     def reset_hover_states(self) -> None:
-        for name in ('today', 'period', 'attendo'):
+        for name in ("today", "period", "attendo"):
             self.set_card_hovered(name, False)
         gdk_win = self.popup.get_window()
         if gdk_win is not None:

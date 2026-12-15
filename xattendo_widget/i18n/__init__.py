@@ -21,9 +21,9 @@ from xattendo_widget.i18n.runtime import (
 )
 
 STRINGS: Dict[str, Dict[str, str]] = {
-    'en': EN_STRINGS,
-    'fr': FR_STRINGS,
-    'ar': AR_STRINGS,
+    "en": EN_STRINGS,
+    "fr": FR_STRINGS,
+    "ar": AR_STRINGS,
 }
 
 
@@ -32,17 +32,17 @@ def tr(lang: str, key: str, **kwargs) -> str:
 
 
 __all__ = [
-    'SUPPORTED_LANGUAGES',
-    'EN_WEEKDAYS',
-    'EN_MONTHS',
-    'FR_WEEKDAYS',
-    'FR_MONTHS',
-    'AR_WEEKDAYS',
-    'AR_MONTHS',
-    'STRINGS',
-    'normalize_lang',
-    'is_rtl',
-    'tr',
-    'format_date',
-    'format_short_date',
+    "SUPPORTED_LANGUAGES",
+    "EN_WEEKDAYS",
+    "EN_MONTHS",
+    "FR_WEEKDAYS",
+    "FR_MONTHS",
+    "AR_WEEKDAYS",
+    "AR_MONTHS",
+    "STRINGS",
+    "normalize_lang",
+    "is_rtl",
+    "tr",
+    "format_date",
+    "format_short_date",
 ]

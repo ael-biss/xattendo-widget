@@ -41,7 +41,11 @@ def is_date_skipped(
     for raw in unskipped_dates:
         if isinstance(raw, str) and raw.strip()[:10] == day_iso:
             return False
-    off_wd = {w for w in off_weekdays if isinstance(w, int) and not isinstance(w, bool) and 0 <= w <= 6}
+    off_wd = {
+        w
+        for w in off_weekdays
+        if isinstance(w, int) and not isinstance(w, bool) and 0 <= w <= 6
+    }
     if day.weekday() in off_wd:
         return True
     return False
@@ -77,9 +81,14 @@ def min_working_days_for_hours(hours: float) -> int:
     return min(7, max(1, math.ceil(float(hours) / 24.0)))
 
 
-def max_weekly_off_days(period_target_hours: float = DEFAULT_PERIOD_TARGET_HOURS) -> int:
+def max_weekly_off_days(
+    period_target_hours: float = DEFAULT_PERIOD_TARGET_HOURS,
+) -> int:
     """Return the maximum recurring weekly off days allowed for `period_target_hours`."""
-    eff = max(float(MIN_PERIOD_TARGET_HOURS), float(period_target_hours or DEFAULT_PERIOD_TARGET_HOURS))
+    eff = max(
+        float(MIN_PERIOD_TARGET_HOURS),
+        float(period_target_hours or DEFAULT_PERIOD_TARGET_HOURS),
+    )
     req = max(1, min_working_days_for_hours(eff))
     return max(0, 7 - req)
 
@@ -151,11 +160,21 @@ def compute_auto_daily_plan(
         manual_daily_targets=manual_daily_targets,
         skip_off_days_in_period=skip_off_days_in_period,
     )
-    pinned_slots = [s for s in plan.slots if s.status != 'past_done' and not s.is_off and s.is_custom]
-    unpinned_slots = [s for s in plan.slots if s.status != 'past_done' and not s.is_off and not s.is_custom]
+    pinned_slots = [
+        s
+        for s in plan.slots
+        if s.status != "past_done" and not s.is_off and s.is_custom
+    ]
+    unpinned_slots = [
+        s
+        for s in plan.slots
+        if s.status != "past_done" and not s.is_off and not s.is_custom
+    ]
     pinned_remaining_hours = sum(s.target_hours for s in pinned_slots)
     unpinned_remaining_days = len(unpinned_slots)
-    auto_remaining_hours = max(0.0, plan.remaining_from_prior_hours - pinned_remaining_hours)
+    auto_remaining_hours = max(
+        0.0, plan.remaining_from_prior_hours - pinned_remaining_hours
+    )
 
     return AutoDailyPlan(
         remaining_period_hours=plan.remaining_from_prior_hours,
@@ -211,15 +230,27 @@ def can_add_off_day(
         skip_off_days_in_period=True,
     )
 
-    proposed_off = {w for w in off_weekdays if isinstance(w, int) and not isinstance(w, bool) and 0 <= w <= 6}
-    proposed_skipped = [str(s).strip()[:10] for s in skipped_dates if isinstance(s, str) and len(s.strip()) >= 10]
-    proposed_unskipped = [str(s).strip()[:10] for s in unskipped_dates if isinstance(s, str) and len(s.strip()) >= 10]
+    proposed_off = {
+        w
+        for w in off_weekdays
+        if isinstance(w, int) and not isinstance(w, bool) and 0 <= w <= 6
+    }
+    proposed_skipped = [
+        str(s).strip()[:10]
+        for s in skipped_dates
+        if isinstance(s, str) and len(s.strip()) >= 10
+    ]
+    proposed_unskipped = [
+        str(s).strip()[:10]
+        for s in unskipped_dates
+        if isinstance(s, str) and len(s.strip()) >= 10
+    ]
 
     if add_weekday is not None:
         proposed_off.add(add_weekday)
         max_off = max_weekly_off_days(cur_plan.target_hours)
         if len(proposed_off) > max_off:
-            return (False, 'weekly_limit', 7 - max_off, cur_plan.target_hours)
+            return (False, "weekly_limit", 7 - max_off, cur_plan.target_hours)
 
     if add_skipped_date:
         iso = add_skipped_date.strip()[:10]
@@ -245,13 +276,29 @@ def can_add_off_day(
     )
     if prop_plan.remaining_from_prior_hours > 0.0:
         min_rem_days = min_working_days_for_hours(prop_plan.remaining_from_prior_hours)
-        if prop_plan.working_days < cur_plan.working_days and prop_plan.working_days < min_rem_days:
-            return (False, 'period_limit', min_rem_days, prop_plan.remaining_from_prior_hours)
+        if (
+            prop_plan.working_days < cur_plan.working_days
+            and prop_plan.working_days < min_rem_days
+        ):
+            return (
+                False,
+                "period_limit",
+                min_rem_days,
+                prop_plan.remaining_from_prior_hours,
+            )
 
-    if prop_plan.shortfall_hours > 0.0 and prop_plan.working_days < cur_plan.working_days:
-        return (False, 'shortfall_limit', prop_plan.working_days, prop_plan.shortfall_hours)
+    if (
+        prop_plan.shortfall_hours > 0.0
+        and prop_plan.working_days < cur_plan.working_days
+    ):
+        return (
+            False,
+            "shortfall_limit",
+            prop_plan.working_days,
+            prop_plan.shortfall_hours,
+        )
 
-    return (True, '', 0, 0.0)
+    return (True, "", 0, 0.0)
 
 
 def calculate_daily_average_target(
@@ -307,7 +354,9 @@ def calculate_daily_average_target(
         )
 
     today_slot = next((s for s in plan.slots if s.date == t_iso), None)
-    is_custom_or_fixed = bool(manual_daily_target_enabled or (today_slot and today_slot.is_custom))
+    is_custom_or_fixed = bool(
+        manual_daily_target_enabled or (today_slot and today_slot.is_custom)
+    )
     daily_target_sec = max(0.0, plan.today_target_hours * 3600.0)
     if daily_target_sec <= 0.0:
         return DailyTargetProgress(

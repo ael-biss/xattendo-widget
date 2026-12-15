@@ -13,13 +13,13 @@ from xattendo_widget.ui.widgets import (
 )
 
 __all__ = [
-    '_rounded_rect',
-    'HeaderIcon',
-    'ProgressRing',
-    'DayTimeline',
-    'HoverProgressBar',
-    'GoalPlanProgressBar',
-    'CountedDaysBar',
-    'CircularAvatar',
-    'OverlaySizePreview',
+    "_rounded_rect",
+    "HeaderIcon",
+    "ProgressRing",
+    "DayTimeline",
+    "HoverProgressBar",
+    "GoalPlanProgressBar",
+    "CountedDaysBar",
+    "CircularAvatar",
+    "OverlaySizePreview",
 ]
