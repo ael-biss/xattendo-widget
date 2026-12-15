@@ -63,8 +63,9 @@ disable-autostart:
 	@echo "✔ Autostart disabled."
 
 check:
-	@python3 -m compileall -q run.py xattendo_widget scripts/build_bundle.py
-	@echo "✔ Syntax check passed."
+	@python3 -m compileall -q run.py xattendo_widget scripts/build_bundle.py scripts/check_line_limits.py
+	@python3 scripts/check_line_limits.py --strict
+	@echo "✔ Syntax & 400-line limit checks passed."
 
 test: check
 	@python3 -m unittest discover -s tests -v
