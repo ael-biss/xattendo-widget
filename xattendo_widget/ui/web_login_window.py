@@ -28,32 +28,18 @@ from xattendo_widget.constants import (
 )
 from xattendo_widget.i18n import is_rtl, normalize_lang, tr
 from xattendo_widget.services.account_linker import (
-    format_cookie_header,
-    has_intra_session_cookie,
     is_attendo_login_uri,
     is_signed_in_intra_uri,
 )
 from xattendo_widget.services.browser_cookies import clear_embedded_web_cookies
 from xattendo_widget.services.config_service import ConfigService
 from xattendo_widget.ui.styles import apply_rtl_layout
-
-
-def _is_soup_cookie_expired(cookie) -> bool:
-    """Return True if a Soup.Cookie has an expiration timestamp in the past."""
-    try:
-        exp = cookie.get_expires()
-    except Exception:
-        return False
-    if exp is None:
-        return False
-    try:
-        if hasattr(exp, 'to_time_t'):
-            return int(exp.to_time_t()) <= int(time.time())
-        if hasattr(exp, 'to_unix'):
-            return int(exp.to_unix()) <= int(time.time())
-    except Exception:
-        pass
-    return False
+from xattendo_widget.ui.web_login_cookies import (
+    build_signed_in_intra_cookie,
+    collect_unexpired_cookie_pairs,
+    extract_attendo_token,
+    is_soup_cookie_expired as _is_soup_cookie_expired,
+)
 
 
 class WebLoginWindow(Gtk.Window):
@@ -260,13 +246,7 @@ class WebLoginWindow(Gtk.Window):
         except Exception:
             return
 
-        token = ''
-        for c in cookies:
-            if _is_soup_cookie_expired(c):
-                continue
-            if c.get_name() == 'student_token' and c.get_value():
-                token = str(c.get_value()).strip()
-                break
+        token = extract_attendo_token(cookies)
 
         if not token:
             return
@@ -287,10 +267,7 @@ class WebLoginWindow(Gtk.Window):
     def _on_intra_cookies_translate(self, cm, res, uri: str) -> None:
         pairs: List[Tuple[str, str]] = []
         try:
-            for c in cm.get_cookies_finish(res) or []:
-                if _is_soup_cookie_expired(c):
-                    continue
-                pairs.append((c.get_name(), c.get_value()))
+            pairs = collect_unexpired_cookie_pairs(cm.get_cookies_finish(res) or [])
         except Exception:
             pass
 
@@ -310,17 +287,12 @@ class WebLoginWindow(Gtk.Window):
     ) -> None:
         pairs = list(translate_pairs)
         try:
-            for c in cm.get_cookies_finish(res) or []:
-                if _is_soup_cookie_expired(c):
-                    continue
-                pairs.append((c.get_name(), c.get_value()))
+            pairs.extend(collect_unexpired_cookie_pairs(cm.get_cookies_finish(res) or []))
         except Exception:
             pass
 
-        # Only treat Intra as signed-in once past the login page and session cookie exists
-        on_intra_app = is_signed_in_intra_uri(uri)
-        cookie_hdr = format_cookie_header(pairs)
-        if not (on_intra_app and cookie_hdr and has_intra_session_cookie(pairs)):
+        cookie_hdr = build_signed_in_intra_cookie(uri, pairs)
+        if not cookie_hdr:
             return
 
         changed = not self._got_intra or self.config_service.config.intra_cookie != cookie_hdr
