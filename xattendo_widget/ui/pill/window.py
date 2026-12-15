@@ -57,6 +57,7 @@ from xattendo_widget.ui.idle_overlay import IdleFlashOverlay
 from xattendo_widget.ui.onboarding_window import OnboardingWindow
 from xattendo_widget.ui.pill.idle_coordinator import IdleFlashCoordinator
 from xattendo_widget.ui.pill.positioning import PillPositionController
+from xattendo_widget.ui.pill.scheduler import NotificationEvaluator, SyncUpdateScheduler
 from xattendo_widget.ui.popup_window import PopupWindow
 from xattendo_widget.ui.ring_widget import ProgressRing
 from xattendo_widget.ui.settings_window import SettingsPanel
@@ -85,6 +86,7 @@ class PillWindow(Gtk.Window):
         super().__init__(type=win_type)
         self.positioner = PillPositionController(self)
         self.idle_coordinator = IdleFlashCoordinator(self)
+        self.scheduler = SyncUpdateScheduler(self)
 
         self.config_service = config_service
         self.session_tracker = session_tracker
@@ -117,6 +119,7 @@ class PillWindow(Gtk.Window):
         self.local_snapshot: Optional[LocalTrackerSnapshot] = None
         self.linked_state: Optional[LinkedAccountsState] = initial_linked
         self.triggered_events: Set[str] = set(initial_triggered_events) if initial_triggered_events else set()
+        self.notifier = NotificationEvaluator(self.triggered_events)
         self._last_poll_mono: float = 0.0
         self._last_update_check_mono: Optional[float] = None
         self._last_campus_day: datetime.date = campus_today()
@@ -364,80 +367,19 @@ class PillWindow(Gtk.Window):
         self.web_login_win.clear_cookies(on_done=lambda: self.sync_accounts(force=True))
 
     def _schedule_account_sync(self) -> None:
-        if self._sync_source_id is not None:
-            GLib.source_remove(self._sync_source_id)
-            self._sync_source_id = None
-        if not self.simulate:
-            interval = max(30, self.config_service.config.refresh_interval_seconds)
-            self._sync_source_id = GLib.timeout_add_seconds(interval, self._on_sync_timer)
+        self.scheduler.schedule_account_sync()
 
     def _on_sync_timer(self) -> bool:
-        self.sync_accounts()
-        return True
+        return self.scheduler.on_sync_timer()
 
     def _resolved_period_bounds(self) -> Tuple[datetime.date, datetime.date]:
-        cfg = self.config_service.config
-        return resolve_period_bounds(
-            linked=self.linked_state,
-            period_start_weekday=cfg.period_start_weekday,
-            cached_period_start=cfg.cached_period_start,
-            cached_period_end=cfg.cached_period_end,
-        )
+        return self.scheduler.resolved_period_bounds()
 
     def sync_accounts(self, force: bool = False) -> None:
-        if self.simulate or (self._syncing and not force):
-            return
-        self._syncing = True
-        self._sync_gen += 1
-        gen = self._sync_gen
-        cfg = self.config_service.config
-
-        def on_done(state: LinkedAccountsState) -> None:
-            GLib.idle_add(self._on_accounts_synced, state, gen)
-
-        self.account_linker.sync_async(
-            browser_pref=cfg.browser_preference,
-            intra_login=cfg.intra_login,
-            attendo_token=cfg.attendo_token,
-            intra_cookie=cfg.intra_cookie,
-            on_result=on_done,
-            period_start_weekday=cfg.period_start_weekday,
-            cached_period_start=cfg.cached_period_start,
-            cached_period_end=cfg.cached_period_end,
-        )
+        self.scheduler.sync_accounts(force=force)
 
     def _on_accounts_synced(self, state: LinkedAccountsState, gen: Optional[int] = None) -> bool:
-        if gen is not None and gen != self._sync_gen:
-            return False
-        self._syncing = False
-        self.linked_state = state
-        if state.attendo_linked and state.current_period is not None:
-            cp = state.current_period
-            s_str = (cp.start or '')[:10]
-            e_str = (cp.end or '')[:10]
-            if len(s_str) == 10 and len(e_str) == 10:
-                try:
-                    datetime.date.fromisoformat(s_str)
-                    datetime.date.fromisoformat(e_str)
-                    cfg = self.config_service.config
-                    if cfg.cached_period_start != s_str or cfg.cached_period_end != e_str:
-                        cfg.cached_period_start = s_str
-                        cfg.cached_period_end = e_str
-                        self.config_service.save(notify=False)
-                except ValueError:
-                    pass
-        if not self.simulate:
-            try:
-                self.local_snapshot = self.session_tracker.poll(
-                    closing=False,
-                    period_bounds=self._resolved_period_bounds(),
-                )
-                self._last_poll_mono = time.monotonic()
-            except Exception:
-                pass
-        self.settings_win.update_linked_status(state)
-        self._on_tick()
-        return False
+        return self.scheduler.on_accounts_synced(state, gen)
 
     def _handle_top_bar_mode_changed(self, enabled: bool) -> bool:
         if self.on_top_bar_mode_changed:
@@ -457,30 +399,19 @@ class PillWindow(Gtk.Window):
         Gtk.main_quit()
 
     def _trigger_update_check(self) -> None:
-        if self.simulate or not self.update_service.is_configured:
-            return
-        self._last_update_check_mono = time.monotonic()
-        self.update_service.check_async(self._on_startup_update_check)
+        self.scheduler.trigger_update_check()
 
     def _maybe_check_updates(self, min_interval: float) -> None:
-        if self.simulate or not self.update_service.is_configured:
-            return
-        now_mono = time.monotonic()
-        if self._last_update_check_mono is not None and (now_mono - self._last_update_check_mono) < min_interval:
-            return
-        self._trigger_update_check()
+        self.scheduler.maybe_check_updates(min_interval)
 
     def _on_manual_refresh(self) -> None:
-        self.sync_accounts(force=True)
-        self._maybe_check_updates(15.0)
+        self.scheduler.on_manual_refresh()
 
     def _on_workstation_unlocked(self) -> bool:
-        self._maybe_check_updates(UPDATE_UNLOCK_CHECK_COOLDOWN_SECONDS)
-        return False
+        return self.scheduler.on_workstation_unlocked()
 
     def _on_periodic_update_check(self) -> bool:
-        self._trigger_update_check()
-        return True
+        return self.scheduler.on_periodic_update_check()
 
     def restart_after_update(self) -> bool:
         if self._x11_monitor is not None:
@@ -496,41 +427,10 @@ class PillWindow(Gtk.Window):
         download_url: Optional[str],
         _error: Optional[str],
     ) -> None:
-        if remote_version and download_url:
-            info = self.update_service.latest_info or UpdateInfo(
-                version=remote_version,
-                download_url=download_url,
-                mandatory=True,
-            )
-            GLib.idle_add(self._apply_pending_update, info)
+        self.scheduler.on_startup_update_check(remote_version, download_url, _error)
 
     def _apply_pending_update(self, info: UpdateInfo) -> bool:
-        self._pending_update = info
-        self.popup_win.set_pending_update(info)
-        self.settings_win.set_available_update(info.version, info.download_url)
-
-        if self._notified_update_ver != info.version:
-            self._notified_update_ver = info.version
-            lang = self.config_service.config.language
-            if info.mandatory:
-                self.system_service.notify(
-                    tr(lang, 'notif_force_update_title'),
-                    tr(lang, 'notif_force_update_body', version=info.version),
-                    self.config_service.config.notifications_enabled,
-                )
-                if not self.simulate and not self.popup_win.get_visible():
-                    self.history_win.hide()
-                    self.onboarding_win.hide()
-                    self.popup_win.toggle_near(self, self._current_local_for_ui(), self.linked_state)
-            else:
-                self.system_service.notify(
-                    tr(lang, 'notif_update_title'),
-                    tr(lang, 'notif_update_body', version=info.version),
-                    self.config_service.config.notifications_enabled,
-                )
-
-        self._on_tick()
-        return False
+        return self.scheduler.apply_pending_update(info)
 
     def _on_config_changed(self, cfg: UserConfig) -> None:
         if not cfg.idle_flash_enabled:
@@ -704,61 +604,16 @@ class PillWindow(Gtk.Window):
         target_h: float,
         p_start: str,
     ) -> None:
-        cfg = self.config_service.config
-        lang = cfg.language
-        today_iso = campus_today().isoformat()
-
-        if not daily.is_off_day and daily.daily_target_seconds > 0:
-            daily_target_str = format_compact_hours(daily.daily_target_seconds)
-            if daily.done and cfg.goal_reached_notify:
-                key = f'{today_iso}-daily-done'
-                if key not in self.triggered_events:
-                    self.triggered_events.add(key)
-                    if self._daily_done_at_str:
-                        body = tr(
-                            lang,
-                            'notif_daily_done_body_at',
-                            target=daily_target_str,
-                            time=self._daily_done_at_str,
-                            logged=format_compact_hours(today_net),
-                        )
-                    else:
-                        body = tr(
-                            lang,
-                            'notif_daily_done_body',
-                            target=daily_target_str,
-                            logged=format_compact_hours(today_net),
-                        )
-                    self.system_service.notify(
-                        tr(lang, 'notif_daily_done_title'),
-                        body,
-                        enabled=cfg.notifications_enabled,
-                    )
-            elif not daily.done and cfg.almost_goal_enabled:
-                rem_daily_min = math.ceil(daily.remaining_today_seconds / 60.0)
-                if 0 < rem_daily_min <= cfg.almost_goal_minutes:
-                    key = f'{today_iso}-daily-almost'
-                    if key not in self.triggered_events:
-                        self.triggered_events.add(key)
-                        self.system_service.notify(
-                            tr(lang, 'notif_daily_almost_title'),
-                            tr(lang, 'notif_daily_almost_body', minutes=rem_daily_min, target=daily_target_str),
-                            enabled=cfg.notifications_enabled,
-                        )
-
-        rem_min = math.ceil(max(0.0, target_h * 3600.0 - p_net) / 60.0)
-        goal_str = format_compact_hours(target_h * 3600.0)
-        period_key = p_start or today_iso
-
-        if rem_min == 0 and cfg.goal_reached_notify:
-            key = f'{period_key}-goal-reached'
-            if key not in self.triggered_events:
-                self.triggered_events.add(key)
-                self.system_service.notify(
-                    tr(lang, 'notif_goal_title'),
-                    tr(lang, 'notif_goal_body', goal=goal_str, logged=format_compact_hours(p_net)),
-                    enabled=cfg.notifications_enabled,
-                )
+        self.notifier.evaluate(
+            self.config_service.config,
+            daily,
+            today_net,
+            p_net,
+            target_h,
+            p_start,
+            self._daily_done_at_str,
+            lambda title, body, enabled: self.system_service.notify(title, body, enabled=enabled),
+        )
 
     # --- Pre-Lock Idle Flash ---
 
