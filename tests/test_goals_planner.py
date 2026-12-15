@@ -289,7 +289,7 @@ class TestGoalsPlanner(unittest.TestCase):
             try:
                 pill = ctrl.pill
                 sw = pill.settings_win
-                with patch('xattendo_widget.core.calculator.campus_today', return_value=datetime.date(2026, 11, 26)):
+                with patch('xattendo_widget.core.formatting.campus_today', return_value=datetime.date(2026, 11, 26)):
                     sw.open_window(linked, local)
                     sw._draft_off_weekdays = set()
                     sw._draft_skipped_dates = []

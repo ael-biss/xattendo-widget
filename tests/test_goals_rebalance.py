@@ -284,7 +284,7 @@ class TestGoalsRebalance(unittest.TestCase):
                         days=[],
                     ),
                 )
-                with patch('xattendo_widget.core.calculator.campus_today', return_value=datetime.date(2026, 11, 23)):
+                with patch('xattendo_widget.core.formatting.campus_today', return_value=datetime.date(2026, 11, 23)):
                     sw.open_window(linked_ui, local)
                     sw._draft_off_weekdays = {5, 6}
                     sw._draft_skipped_dates = []
