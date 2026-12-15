@@ -133,7 +133,7 @@ def compute_auto_daily_plan(
     today_net_sec: Optional[float] = 0.0,
 ) -> AutoDailyPlan:
     """Compute remaining-period Auto targets, rebalancing unpinned working days around custom day overrides."""
-    from xattendo_widget.core.calculator import compute_period_goals_plan
+    from xattendo_widget.core.goals_planner import compute_period_goals_plan
 
     plan = compute_period_goals_plan(
         local=local,
@@ -191,7 +191,7 @@ def can_add_off_day(
 
     Returns (allowed, reason, min_required_days, hours_value).
     """
-    from xattendo_widget.core.calculator import compute_period_goals_plan
+    from xattendo_widget.core.goals_planner import compute_period_goals_plan
 
     cur_plan = compute_period_goals_plan(
         local=local,
@@ -270,7 +270,7 @@ def calculate_daily_average_target(
     """Compute today's daily target (manual/per-day or auto-rebalanced remaining hours / unpinned days)."""
     t_iso = today_iso or formatting.campus_today().isoformat()
     today_date = datetime.date.fromisoformat(t_iso)
-    from xattendo_widget.core.calculator import compute_period_goals_plan
+    from xattendo_widget.core.goals_planner import compute_period_goals_plan
 
     plan = compute_period_goals_plan(
         local=local,
