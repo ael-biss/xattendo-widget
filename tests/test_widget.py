@@ -17,8 +17,7 @@ from unittest.mock import patch
 import urllib.error
 import zipfile
 
-from cryptography.hazmat.primitives import padding
-from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+from tests.helpers import encrypt_chromium_cookie as _encrypt_chromium_cookie
 
 from xattendo_widget.constants import (
     ALERT_ICON_PATH,
@@ -120,15 +119,6 @@ from xattendo_widget.services.x11_topbar import (
     X11TopBarInputMonitor,
     set_xi_mask,
 )
-
-
-def _encrypt_chromium_cookie(plaintext: bytes, secret: bytes = b'peanuts') -> bytes:
-    key = _derive_chromium_key(secret)
-    padder = padding.PKCS7(128).padder()
-    padded = padder.update(plaintext) + padder.finalize()
-    cipher = Cipher(algorithms.AES(key), modes.CBC(b' ' * 16))
-    enc = cipher.encryptor()
-    return b'v10' + enc.update(padded) + enc.finalize()
 
 
 class TestXattendoWidget(unittest.TestCase):
