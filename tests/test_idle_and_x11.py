@@ -6,6 +6,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from xattendo_widget.core.calculator import campus_today
 from xattendo_widget.models import UserConfig
 from xattendo_widget.services.idle_monitor import IdleMonitor, XScreenSaverInfo
 from xattendo_widget.services.sound_service import SoundService, build_alert_wav_bytes, clamp_sound_volume
@@ -173,7 +174,7 @@ class TestIdleAndX11(unittest.TestCase):
                 pill.config_service.config.idle_flash_enabled = True
                 pill.config_service.config.silence_idle_on_off_days = True
                 pill.config_service.config.off_weekdays = [campus_today().weekday()]
-                with patch.object(pill, '_get_effective_idle_seconds', return_value=999.0):
+                with patch.object(pill.idle_coordinator, 'effective_idle_seconds', return_value=999.0):
                     self.assertFalse(pill._should_idle_flash(locked_now=False))
                     pill.config_service.config.silence_idle_on_off_days = False
                     self.assertTrue(pill._should_idle_flash(locked_now=False))

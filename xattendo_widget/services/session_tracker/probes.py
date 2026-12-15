@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import re
+import socket
 import subprocess
 from typing import Any, Dict, List, Optional, Tuple
 

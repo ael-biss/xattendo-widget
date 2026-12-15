@@ -2,7 +2,7 @@
 
 import gi
 gi.require_version('Gtk', '3.0')
-from gi.repository import Gtk
+from gi.repository import GLib, Gtk
 
 from xattendo_widget.constants import (
     DEFAULT_IDLE_FLASH_SECONDS,
@@ -29,6 +29,7 @@ from xattendo_widget.constants import (
     MIN_SOUND_VOLUME,
     VALID_SOUND_PRESETS,
 )
+from xattendo_widget.core.calculator import max_weekly_off_days
 from xattendo_widget.models import normalize_hex_color
 from xattendo_widget.ui.settings.general_display import SYNC_INTERVAL_OPTIONS
 

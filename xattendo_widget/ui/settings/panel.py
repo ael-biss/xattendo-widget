@@ -230,8 +230,8 @@ class SettingsPanel(Gtk.Box):
     def _refresh_goals_ui(self) -> None:
         goals_refresh.refresh_goals_ui(self)
 
-    def _on_idle_time_changed(self) -> None:
-        alerts_tab.on_idle_time_changed(self)
+    def _on_idle_time_changed(self, _spin: Gtk.SpinButton) -> None:
+        alerts_tab.on_idle_time_changed(self, _spin)
 
     def _refresh_idle_flash_ui(self, enabled: Optional[bool] = None) -> None:
         alerts_tab.refresh_idle_flash_ui(self, enabled)
@@ -246,7 +246,7 @@ class SettingsPanel(Gtk.Box):
         alerts_tab.refresh_sound_status_ui(self, enabled)
 
     @staticmethod
-    def _make_color_dot(self, hex_color: Optional[str]) -> Gtk.DrawingArea:
+    def _make_color_dot(hex_color: str) -> Gtk.DrawingArea:
         return alerts_overlay.make_color_dot(hex_color)
 
     def _select_overlay_color(self, hex_color: str) -> None:

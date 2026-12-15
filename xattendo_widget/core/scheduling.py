@@ -105,6 +105,8 @@ def compute_period_remaining_summary(
     unskipped_dates: Iterable[str] = (),
 ) -> Tuple[int, float, bool]:
     """Return (working_days, remaining_period_hours, today_is_off) for open or closed periods."""
+    from xattendo_widget.core.goals_planner import compute_period_goals_plan
+
     plan = compute_period_goals_plan(
         local=local,
         linked=linked,

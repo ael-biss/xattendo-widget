@@ -7,12 +7,17 @@ import gi
 gi.require_version('Gtk', '3.0')
 from gi.repository import Gtk
 
-from xattendo_widget.constants import DEFAULT_MANUAL_DAILY_TARGET_MINUTES
+from xattendo_widget.constants import (
+    DEFAULT_MANUAL_DAILY_TARGET_MINUTES,
+    MAX_PERIOD_TARGET_HOURS,
+    MIN_PERIOD_TARGET_HOURS,
+)
 from xattendo_widget.core.calculator import (
     campus_today,
     can_add_off_day,
     compute_effective_today_metrics,
     compute_period_goals_plan,
+    format_compact_hours,
 )
 from xattendo_widget.i18n import tr
 from xattendo_widget.models import PeriodGoalsPlan

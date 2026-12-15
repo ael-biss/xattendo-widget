@@ -1,6 +1,7 @@
 """Goals tab UI refresh helpers for SettingsPanel."""
 
 import datetime
+import math
 from typing import Dict, Optional
 
 import gi
@@ -15,7 +16,12 @@ from xattendo_widget.constants import (
 from xattendo_widget.core.calculator import format_compact_hours, max_weekly_off_days
 from xattendo_widget.i18n import tr
 from xattendo_widget.models import PeriodDaySlot, PeriodGoalsPlan
-from xattendo_widget.ui.settings.controls import _format_hm_padded, _format_hours_compact_min, _format_tile_hm
+from xattendo_widget.ui.settings.controls import (
+    _format_hm_colon,
+    _format_hm_padded,
+    _format_hours_compact_min,
+    _format_tile_hm,
+)
 
 
 def refresh_goals_ui(panel) -> None:

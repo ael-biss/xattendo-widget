@@ -88,9 +88,9 @@ def build_popup_chrome(popup) -> None:
     if popup.settings_panel is not None:
         popup.settings_panel.on_close_panel = lambda: popup._switch_page('overview')
         popup.settings_panel.on_hide_host = popup.hide
-        popup.settings_panel._get_parent_window_cb = lambda: self
+        popup.settings_panel._get_parent_window_cb = lambda: popup
         popup.settings_panel._host_open_cb = lambda lnk, loc: popup.open_near(
-            popup._anchor_window or self, loc, lnk, page='settings'
+            popup._anchor_window or popup, loc, lnk, page='settings'
         )
         popup.settings_panel._host_close_cb = lambda: (
             popup._switch_page('overview') if popup._active_page == 'settings' else popup.hide()

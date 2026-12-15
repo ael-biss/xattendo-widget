@@ -6,6 +6,7 @@ gi.require_version('Gdk', '3.0')
 from gi.repository import Gdk, GLib, Gtk
 
 import datetime
+import time
 from typing import Optional, Set
 
 from xattendo_widget.core.calculator import campus_today
@@ -172,7 +173,7 @@ def build_pill_ui_and_windows(pill) -> None:
     pill.popup_win = PopupWindow(
         config_service=pill.config_service,
         on_open_settings=lambda: pill.popup_win.open_near(
-            self, pill._current_local_for_ui(), pill.linked_state, page='settings'
+            pill, pill._current_local_for_ui(), pill.linked_state, page='settings'
         ),
         on_open_history=lambda: pill.history_win.open_window(pill._current_local_for_ui(), pill.linked_state),
         on_open_url=pill.system_service.open_url,

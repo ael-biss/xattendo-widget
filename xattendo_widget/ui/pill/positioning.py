@@ -1,11 +1,12 @@
 """Positioning, monitor geometry, and raw X11 / GTK drag handling for PillWindow."""
 
+import time
 from typing import Tuple
 
 import gi
 gi.require_version('Gtk', '3.0')
 gi.require_version('Gdk', '3.0')
-from gi.repository import Gdk, Gtk
+from gi.repository import Gdk, GLib, Gtk
 
 from xattendo_widget.services.x11_topbar import BUTTON1_MASK, BUTTON2_MASK
 
