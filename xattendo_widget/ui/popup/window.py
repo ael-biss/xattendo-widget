@@ -30,6 +30,13 @@ from xattendo_widget.models import LinkedAccountsState, LocalTrackerSnapshot
 from xattendo_widget.services.config_service import ConfigService
 from xattendo_widget.services.update_service import UpdateInfo, UpdateService
 from xattendo_widget.ui.popup.hover import PopupHoverController
+from xattendo_widget.ui.popup.cards import (
+    render_attendo_card,
+    render_period_card,
+    render_today_card,
+    set_hover_badge,
+)
+from xattendo_widget.ui.popup.content import apply_popup_language, update_popup_content
 from xattendo_widget.ui.ring_widget import CountedDaysBar, HeaderIcon, HoverProgressBar
 from xattendo_widget.ui.settings_window import SettingsPanel
 from xattendo_widget.ui.styles import apply_rtl_layout, enable_rgba
@@ -606,44 +613,7 @@ class PopupWindow(Gtk.Window):
                 ctx.remove_class('active')
 
     def apply_language(self, lang: str) -> None:
-        ltr_list = [
-            self.version_lbl,
-            self.sub_lbl,
-            self.today_right_lbl,
-            self.today_bottom_lbl,
-            self.today_hover_badge,
-            self.today_locked_badge,
-            self.period_right_lbl,
-            self.period_bottom_lbl,
-            self.period_hover_badge,
-            self.attendo_val_lbl,
-            self.attendo_days_lbl,
-            self.days_bar,
-            self.update_req_ver_pill,
-        ]
-        if self.settings_panel is not None:
-            ltr_list.append(self.settings_panel)
-        apply_rtl_layout(
-            self,
-            is_rtl(lang),
-            ltr_widgets=tuple(ltr_list),
-        )
-        if self.settings_panel is not None:
-            self.settings_panel.apply_language(lang)
-        self.title_lbl.set_text(tr(lang, 'logtime_title'))
-        self.hero_title_lbl.set_text("Today's active time" if lang == 'en' else tr(lang, 'todays_active_time'))
-        self.attendo_title_lbl.set_text(tr(lang, 'attendo_this_week_title'))
-        self.nav_overview_btn.set_label(tr(lang, 'tab_overview'))
-        self.nav_settings_btn.set_label(tr(lang, 'tab_settings'))
-        self.refresh_icon_btn.set_tooltip_text(tr(lang, 'refresh'))
-        self.update_req_title_lbl.set_text(tr(lang, 'update_required_title'))
-        self.update_req_desc_lbl.set_text(tr(lang, 'update_required_desc'))
-        if self._pending_update is not None:
-            self.set_pending_update(self._pending_update)
-        self._update_pin_button()
-        self._render_today_card()
-        self._render_period_card()
-        self._render_attendo_card()
+        apply_popup_language(self, lang)
 
     def _open_link(self, target: str, fallback_url: str) -> None:
         self.hide()
@@ -705,226 +675,17 @@ class PopupWindow(Gtk.Window):
             self.on_open_settings()
 
     @staticmethod
-    def _set_hover_badge(lbl: Gtk.Label, text: str, badge_class: str) -> None:
-        ctx = lbl.get_style_context()
-        for cls in ('xattendo-hover-badge-green', 'xattendo-hover-badge-blue', 'xattendo-hover-badge-amber'):
-            ctx.remove_class(cls)
-        ctx.add_class(badge_class)
-        lbl.set_text(text)
-        lbl.show()
+    def _set_hover_badge(self, lbl: Gtk.Label, text: str, badge_class: str) -> None:
+        set_hover_badge(lbl, text, badge_class)
 
     def _render_today_card(self) -> None:
-        st = self._render_state
-        if st is None:
-            return
-        lang = self._lang()
-        hovered = self._card_hovered['today']
-        daily = st['daily']
-        today_net = st['today_net']
-        today_locked = st.get('today_locked', 0.0)
-        now_ts = st['now_ts']
-        daily_done_at = st['daily_done_at']
-        live_session = st['live_session']
-        locked_now = st['locked_now']
-
-        r_ctx = self.today_right_lbl.get_style_context()
-        for cls in (
-            'xattendo-pct-pill',
-            'xattendo-stat-green',
-            'xattendo-stat-amber',
-            'xattendo-live-status',
-            'locked',
-            'idle',
-        ):
-            r_ctx.remove_class(cls)
-
-        if not hovered:
-            if daily.is_off_day:
-                r_ctx.add_class('xattendo-stat-amber')
-                self.today_right_lbl.set_text(tr(lang, 'off_day_badge'))
-            elif daily.done:
-                r_ctx.add_class('xattendo-stat-green')
-                self.today_right_lbl.set_text(tr(lang, 'daily_done_badge'))
-            else:
-                r_ctx.add_class('xattendo-pct-pill')
-                pct = int(round(max(0.0, min(1.0, daily.fraction)) * 100.0))
-                self.today_right_lbl.set_text(f'{pct}%')
-
-            logged_esc = GLib.markup_escape_text(format_compact_hours(today_net))
-            if daily.daily_target_seconds > 0 and not daily.is_off_day:
-                target_esc = GLib.markup_escape_text(format_compact_hours(daily.daily_target_seconds))
-                self.today_bottom_lbl.set_markup(
-                    tr(
-                        lang,
-                        'active_of_target',
-                        logged=f'<b>{logged_esc}</b>',
-                        target=f"<span foreground='#9AA9C0'>{target_esc}</span>",
-                    )
-                )
-            else:
-                self.today_bottom_lbl.set_markup(f'<b>{logged_esc}</b>')
-            self.today_hover_badge.hide()
-            if today_locked >= 1.0 or locked_now:
-                self.today_locked_lbl.set_text(f"{tr(lang, 'locked_label')} {format_hms(today_locked)}")
-                self.today_locked_icon.show()
-                self.today_locked_lbl.show()
-                self.today_locked_badge.show()
-            else:
-                self.today_locked_badge.hide()
-            return
-
-        # Hovered state
-        self.today_locked_badge.hide()
-        r_ctx.add_class('xattendo-live-status')
-        hms = format_hms(today_net)
-        if live_session and locked_now:
-            r_ctx.add_class('locked')
-            self.today_right_lbl.set_text(tr(lang, 'hover_locked_time', time=hms))
-        elif live_session:
-            self.today_right_lbl.set_text(tr(lang, 'hover_live_time', time=hms))
-        else:
-            r_ctx.add_class('idle')
-            self.today_right_lbl.set_text(tr(lang, 'hover_idle_time', time=hms))
-
-        if daily.is_off_day:
-            self.today_bottom_lbl.set_markup(
-                f"<span foreground='#FBD876'><b>{GLib.markup_escape_text(tr(lang, 'off_day_badge'))}</b></span>"
-            )
-            self._set_hover_badge(self.today_hover_badge, tr(lang, 'off_day_badge'), 'xattendo-hover-badge-amber')
-        elif daily.done:
-            self.today_bottom_lbl.set_markup(
-                f"<span foreground='#ACF0C9'><b>{GLib.markup_escape_text(tr(lang, 'pace_done_text'))}</b></span>"
-            )
-            badge_txt = (
-                tr(lang, 'done_at_badge', time=daily_done_at)
-                if daily_done_at
-                else tr(lang, 'daily_done_badge')
-            )
-            self._set_hover_badge(self.today_hover_badge, badge_txt, 'xattendo-hover-badge-green')
-        else:
-            left_txt = tr(lang, 'daily_left_fmt', time=format_compact_hours(daily.remaining_today_seconds))
-            self.today_bottom_lbl.set_markup(f'<b>{GLib.markup_escape_text(left_txt)}</b>')
-            if locked_now:
-                self._set_hover_badge(
-                    self.today_hover_badge,
-                    tr(lang, 'pill_locked'),
-                    'xattendo-hover-badge-amber',
-                )
-            elif daily.daily_target_seconds > 0:
-                eta_str = format_eta_clock(now_ts, daily.remaining_today_seconds)
-                self._set_hover_badge(
-                    self.today_hover_badge,
-                    tr(lang, 'done_at_badge', time=eta_str),
-                    'xattendo-hover-badge-green',
-                )
-            else:
-                self.today_hover_badge.hide()
+        render_today_card(self)
 
     def _render_period_card(self) -> None:
-        st = self._render_state
-        if st is None:
-            return
-        lang = self._lang()
-        hovered = self._card_hovered['period']
-        p_net = st['p_net']
-        target_h = st['target_h']
-        pct = st['period_pct']
-        left_h = st['left_h']
-        remaining_days = st['remaining_days']
-        p_hours = p_net / 3600.0
-        reached = p_hours >= target_h or left_h <= 0.0
-        attendo_min_h = st.get('attendo_min_h', 30.0)
-
-        r_ctx = self.period_right_lbl.get_style_context()
-        for cls in ('xattendo-pct-pill', 'xattendo-stat-green'):
-            r_ctx.remove_class(cls)
-
-        if not hovered:
-            if reached:
-                r_ctx.add_class('xattendo-stat-green')
-                self.period_right_lbl.set_text(tr(lang, 'goal_reached_text'))
-            else:
-                r_ctx.add_class('xattendo-pct-pill')
-                self.period_right_lbl.set_text(f'{pct:.0f}%')
-
-            logged_esc = GLib.markup_escape_text(format_compact_hours(p_net))
-            target_esc = GLib.markup_escape_text(format_compact_hours(target_h * 3600.0))
-            min_suffix = ''
-            if target_h > attendo_min_h + 0.01:
-                min_badge = GLib.markup_escape_text(
-                    tr(lang, 'attendo_min_badge_fmt', min_h=format_compact_hours(attendo_min_h * 3600.0))
-                )
-                min_suffix = f" <span foreground='#64748B'>({min_badge})</span>"
-            self.period_bottom_lbl.set_markup(
-                tr(
-                    lang,
-                    'active_of_target',
-                    logged=f'<b>{logged_esc}</b>',
-                    target=f"<span foreground='#9AA9C0'>{target_esc}</span>{min_suffix}",
-                )
-            )
-            self.period_hover_badge.hide()
-            return
-
-        # Hovered state
-        if reached:
-            r_ctx.add_class('xattendo-stat-green')
-            self.period_right_lbl.set_text(tr(lang, 'goal_reached_text'))
-            self.period_bottom_lbl.set_markup(
-                f"<span foreground='#ACF0C9'><b>{GLib.markup_escape_text(tr(lang, 'goal_reached_text'))}</b></span>"
-            )
-            self._set_hover_badge(self.period_hover_badge, tr(lang, 'daily_done_badge'), 'xattendo-hover-badge-green')
-            return
-
-        r_ctx.add_class('xattendo-pct-pill')
-        days_key = 'days_left_one' if remaining_days == 1 else 'days_left_many'
-        self.period_right_lbl.set_text(tr(lang, days_key, days=remaining_days))
-
-        left_txt = tr(lang, 'daily_left_fmt', time=format_compact_hours(left_h * 3600.0))
-        self.period_bottom_lbl.set_markup(f'<b>{GLib.markup_escape_text(left_txt)}</b>')
-        if remaining_days > 0:
-            avg_sec = (left_h / remaining_days) * 3600.0
-            self._set_hover_badge(
-                self.period_hover_badge,
-                tr(lang, 'avg_per_day_badge', time=format_compact_hours(avg_sec)),
-                'xattendo-hover-badge-blue',
-            )
-        else:
-            self.period_hover_badge.hide()
+        render_period_card(self)
 
     def _render_attendo_card(self) -> None:
-        st = self._render_state
-        if st is None:
-            return
-        lang = self._lang()
-        hovered = self._card_hovered['attendo']
-        att_linked = st['att_linked']
-        counted_days = st['counted_days']
-
-        ctx = self.attendo_days_lbl.get_style_context()
-        ctx.remove_class('accent')
-        ctx.remove_class('done')
-
-        if not att_linked:
-            self.attendo_days_lbl.hide()
-            self.attendo_link_btn.set_label(tr(lang, 'link_btn'))
-            self.attendo_link_btn.show()
-            return
-
-        self.attendo_link_btn.hide()
-        self.attendo_days_lbl.show()
-        if not hovered:
-            self.attendo_days_lbl.set_text(tr(lang, 'days_of_seven', counted=counted_days))
-            return
-
-        to_go = max(0, 7 - counted_days)
-        if to_go == 0:
-            ctx.add_class('done')
-            self.attendo_days_lbl.set_text(tr(lang, 'days_of_seven', counted=7))
-        else:
-            ctx.add_class('accent')
-            go_key = 'days_to_go_one' if to_go == 1 else 'days_to_go_many'
-            self.attendo_days_lbl.set_text(tr(lang, go_key, days=to_go))
+        render_attendo_card(self)
 
     def update_content(
         self,
@@ -932,164 +693,7 @@ class PopupWindow(Gtk.Window):
         linked: Optional[LinkedAccountsState],
         daily_done_at: Optional[str] = None,
     ) -> None:
-        self._last_local = local
-        self._last_linked = linked
-        lang = self._lang()
-        cfg = self.config_service.config
-        if local is None:
-            return
-
-        cur = local.current_session
-        parts = []
-        if linked and linked.login:
-            parts.append(linked.login)
-        if cur:
-            parts.append(cur.host.split('.')[0])
-            parts.append(cur.session_id)
-        self.sub_lbl.set_text(', '.join(parts) if parts else 'x11')
-
-        # Status pill
-        s_ctx = self.status_pill.get_style_context()
-        s_ctx.remove_class('status-active')
-        s_ctx.remove_class('status-locked')
-        live_session = bool(cur and cur.live)
-        locked_now = bool(live_session and cur.locked_now)
-        if live_session:
-            if locked_now:
-                s_ctx.add_class('status-locked')
-                self.status_pill.set_text(f"● {tr(lang, 'status_locked').capitalize()}")
-            else:
-                s_ctx.add_class('status-active')
-                self.status_pill.set_text(f"● {tr(lang, 'status_active').capitalize()}")
-        else:
-            self.status_pill.set_text(f"● {tr(lang, 'status_idle').capitalize()}")
-
-        # Today Strip & Daily Target
-        today_net, _today_gross, today_locked = compute_effective_today_metrics(local, linked)
-        daily = calculate_daily_average_target(
-            local,
-            linked,
-            today_net,
-            fallback_target_hours=cfg.period_target_hours,
-            manual_daily_target_enabled=cfg.manual_daily_target_enabled,
-            manual_daily_target_minutes=cfg.manual_daily_target_minutes,
-            off_weekdays=cfg.off_weekdays,
-            skipped_dates=cfg.skipped_dates,
-            manual_daily_targets=cfg.manual_daily_targets,
-            skip_off_days_in_period=True,
-            date_daily_targets=cfg.date_daily_targets,
-            unskipped_dates=cfg.unskipped_dates,
-        )
-        day_num, total_days, today_counted = compute_current_period_day(local, linked)
-        self.today_date_lbl.set_text(
-            format_short_date(campus_now(datetime.datetime.fromtimestamp(local.now_ts)), lang)
-        )
-        self.today_day_pill.set_text(tr(lang, 'day_of_period_pill', day=day_num, total=total_days))
-        for w in (self.today_dot_lbl, self.today_day_pill):
-            w_ctx = w.get_style_context()
-            w_ctx.remove_class('done')
-            w_ctx.remove_class('off-day')
-            if daily.is_off_day:
-                w_ctx.add_class('off-day')
-            elif daily.done or today_counted:
-                w_ctx.add_class('done')
-
-        self.daily_progress.set_state(
-            daily.fraction,
-            complete=bool(daily.done and not daily.is_off_day),
-            off_day=bool(daily.is_off_day),
-        )
-
-        # Attendo Period
-        p_net, target_h, p_start, p_end, pct, left_h = merge_period_progress(
-            local.period.net_seconds,
-            today_net,
-            linked,
-            fallback_target_hours=cfg.period_target_hours,
-            default_start=local.period_start,
-            default_end=local.period_end,
-        )
-        _eff_h, attendo_min_h = resolve_effective_period_target(cfg.period_target_hours, linked)
-        self.period_range_lbl.set_text(
-            tr(lang, 'attendo_period_range', start=p_start[5:10] if p_start else '—', end=p_end[5:10] if p_end else '—')
-        )
-        p_hours = p_net / 3600.0
-        self.period_progress.set_state(
-            max(0.0, min(1.0, pct / 100.0)),
-            complete=bool(p_hours >= target_h or left_h <= 0.0),
-        )
-
-        # 1337 Attendo · this week
-        skipped_indices = compute_period_skipped_indices(
-            p_start,
-            off_weekdays=cfg.off_weekdays,
-            skipped_dates=cfg.skipped_dates,
-            unskipped_dates=cfg.unskipped_dates,
-        )
-        start_wd = 0
-        if p_start and len(p_start) >= 10:
-            try:
-                start_wd = datetime.date.fromisoformat(p_start[:10]).weekday()
-            except ValueError:
-                start_wd = 0
-        day_labels = [tr(lang, f'wd_initial_{(start_wd + i) % 7}') for i in range(7)]
-
-        att_linked = bool(linked and linked.attendo_linked)
-        if att_linked and linked and linked.current_period:
-            cp = linked.current_period
-            counted_days = cp.counted_days
-            self.attendo_val_lbl.set_text(format_compact_hours(cp.total * 3600.0))
-            self.days_bar.set_days(
-                counted_days,
-                7,
-                current_day=day_num,
-                today_done=bool((daily.done and not daily.is_off_day) or today_counted),
-                skipped_indices=skipped_indices,
-                day_labels=day_labels,
-            )
-        elif att_linked:
-            counted_days = 0
-            self.attendo_val_lbl.set_text(format_compact_hours(0.0))
-            self.days_bar.set_days(
-                0,
-                7,
-                current_day=day_num,
-                today_done=bool(daily.done and not daily.is_off_day),
-                skipped_indices=skipped_indices,
-                day_labels=day_labels,
-            )
-        else:
-            counted_days = 0
-            self.attendo_val_lbl.set_text('—')
-            self.days_bar.set_days(
-                0,
-                7,
-                current_day=day_num,
-                today_done=bool(daily.done and not daily.is_off_day),
-                skipped_indices=skipped_indices,
-                day_labels=day_labels,
-            )
-
-        self._render_state = {
-            'daily': daily,
-            'today_net': today_net,
-            'today_locked': today_locked,
-            'now_ts': local.now_ts,
-            'daily_done_at': daily_done_at,
-            'live_session': live_session,
-            'locked_now': locked_now,
-            'p_net': p_net,
-            'target_h': target_h,
-            'attendo_min_h': attendo_min_h,
-            'period_pct': pct,
-            'left_h': left_h,
-            'remaining_days': daily.remaining_days,
-            'att_linked': att_linked,
-            'counted_days': counted_days,
-        }
-        self._render_today_card()
-        self._render_period_card()
-        self._render_attendo_card()
+        update_popup_content(self, local, linked, daily_done_at=daily_done_at)
 
     def position_near(self, anchor_window: Gtk.Window) -> None:
         display = Gdk.Display.get_default()
