@@ -70,6 +70,15 @@ from xattendo_widget.models import (
 from xattendo_widget.services.config_service import ConfigService
 from xattendo_widget.services.update_service import UpdateService
 from xattendo_widget.ui.ring_widget import CircularAvatar, GoalPlanProgressBar, HeaderIcon, OverlaySizePreview
+from xattendo_widget.ui.settings.about_tab import (
+    build_about_tab,
+    on_quit_clicked,
+    on_reload_clicked,
+    on_update_applied,
+    on_update_checked,
+    on_update_clicked,
+    set_available_update,
+)
 from xattendo_widget.ui.settings.controls import (
     DurationStepper,
     _format_hm_colon,
@@ -1323,115 +1332,7 @@ class SettingsPanel(Gtk.Box):
     # Tab 4: About (Version, Creator, App Maintenance)
     # ------------------------------------------------------------------
     def _build_about_tab(self) -> Gtk.Widget:
-        page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
-        page.set_border_width(14)
-
-        # 1. VERSION card
-        upd_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        upd_card.get_style_context().add_class('xattendo-section')
-        self.version_sec_lbl = Gtk.Label(xalign=0)
-        self.version_sec_lbl.get_style_context().add_class('xattendo-section-title')
-        upd_card.pack_start(self.version_sec_lbl, False, False, 0)
-
-        upd_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-        self.update_status_lbl = Gtk.Label(xalign=0)
-        self.update_status_lbl.get_style_context().add_class('xattendo-field-label')
-        self.update_btn = Gtk.Button()
-        self.update_btn.get_style_context().add_class('xattendo-btn')
-        self.update_btn.connect('clicked', self._on_update_clicked)
-        upd_row.pack_start(self.update_status_lbl, True, True, 0)
-        upd_row.pack_end(self.update_btn, False, False, 0)
-        upd_card.pack_start(upd_row, False, False, 0)
-        page.pack_start(upd_card, False, False, 0)
-
-        # 2. CREATOR card
-        self.author_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        self.author_card.get_style_context().add_class('xattendo-author-card')
-        self.creator_sec_lbl = Gtk.Label(xalign=0)
-        self.creator_sec_lbl.get_style_context().add_class('xattendo-section-title')
-        self.author_card.pack_start(self.creator_sec_lbl, False, False, 0)
-
-        c_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-        self.author_avatar = CircularAvatar(AUTHOR_AVATAR_PATH, size=38, fallback_initials='AE')
-        c_row.pack_start(self.author_avatar, False, False, 0)
-
-        info_col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
-        info_col.set_valign(Gtk.Align.CENTER)
-        top_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=7)
-        self.author_name_lbl = Gtk.Label(label=AUTHOR_NAME, xalign=0)
-        self.author_name_lbl.get_style_context().add_class('xattendo-author-name')
-        self.author_role_badge = Gtk.Label()
-        self.author_role_badge.set_valign(Gtk.Align.CENTER)
-        self.author_role_badge.get_style_context().add_class('xattendo-author-badge')
-        top_row.pack_start(self.author_name_lbl, False, False, 0)
-        top_row.pack_start(self.author_role_badge, False, False, 0)
-        info_col.pack_start(top_row, False, False, 0)
-
-        self.author_sub_lbl = Gtk.Label(label=f'@{AUTHOR_GITHUB_HANDLE} · {GITHUB_REPO_SLUG}', xalign=0)
-        self.author_sub_lbl.set_ellipsize(Pango.EllipsizeMode.END)
-        self.author_sub_lbl.get_style_context().add_class('xattendo-author-sub')
-        info_col.pack_start(self.author_sub_lbl, False, False, 0)
-        c_row.pack_start(info_col, True, True, 0)
-
-        self.author_github_btn = Gtk.Button()
-        self.author_github_btn.set_valign(Gtk.Align.CENTER)
-        self.author_github_btn.set_tooltip_text(GITHUB_REPO_URL)
-        self.author_github_btn.get_style_context().add_class('xattendo-github-btn')
-        btn_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-        btn_box.pack_start(HeaderIcon('external_link', size=13), False, False, 0)
-        self.author_github_lbl = Gtk.Label()
-        btn_box.pack_start(self.author_github_lbl, False, False, 0)
-        self.author_github_btn.add(btn_box)
-        self.author_github_btn.connect('clicked', lambda *_: self.on_open_url(GITHUB_REPO_URL))
-        c_row.pack_end(self.author_github_btn, False, False, 0)
-        self.author_card.pack_start(c_row, False, False, 0)
-        page.pack_start(self.author_card, False, False, 0)
-
-        # 3. APP card (collapsed Maintenance disclosure)
-        app_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        app_card.get_style_context().add_class('xattendo-section')
-        self.app_sec_lbl = Gtk.Label(xalign=0)
-        self.app_sec_lbl.get_style_context().add_class('xattendo-section-title')
-        app_card.pack_start(self.app_sec_lbl, False, False, 0)
-
-        maint_body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        row1 = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        row1.set_homogeneous(True)
-        self.guide_btn = Gtk.Button()
-        self.guide_btn.get_style_context().add_class('xattendo-btn')
-        self.guide_btn.connect('clicked', self._on_guide_clicked)
-        self.reset_pos_btn = Gtk.Button()
-        self.reset_pos_btn.get_style_context().add_class('xattendo-btn')
-        self.reset_pos_btn.connect('clicked', lambda *_: self.on_reset_position())
-        row1.pack_start(self.guide_btn, True, True, 0)
-        row1.pack_start(self.reset_pos_btn, True, True, 0)
-        maint_body.pack_start(row1, False, False, 0)
-
-        row2 = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        row2.set_homogeneous(True)
-        self.reload_app_btn = Gtk.Button()
-        self.reload_app_btn.get_style_context().add_class('xattendo-btn')
-        self.reload_app_btn.connect('clicked', self._on_reload_clicked)
-        self.quit_app_btn = Gtk.Button()
-        self.quit_app_btn.get_style_context().add_class('xattendo-btn')
-        self.quit_app_btn.get_style_context().add_class('xattendo-btn-danger')
-        self.quit_app_btn.connect('clicked', self._on_quit_clicked)
-        row2.pack_start(self.reload_app_btn, True, True, 0)
-        row2.pack_start(self.quit_app_btn, True, True, 0)
-        maint_body.pack_start(row2, False, False, 0)
-
-        (
-            maint_wrap,
-            self.about_maint_btn,
-            self.about_maint_title_lbl,
-            self.about_maint_summary_lbl,
-            self.about_maint_chev_lbl,
-            self.about_maint_revealer,
-        ) = self._build_disclosure_row(maint_body)
-        app_card.pack_start(maint_wrap, False, False, 0)
-        page.pack_start(app_card, False, False, 0)
-
-        return page
+        return build_about_tab(self)
 
     # ------------------------------------------------------------------
     # Handlers & Draft Sync
@@ -2301,18 +2202,10 @@ class SettingsPanel(Gtk.Box):
             self.on_test_sound(vol, self._draft_sound_preset)
 
     def _on_reload_clicked(self, _btn: Gtk.Button) -> None:
-        if self.on_hide_host is not None:
-            self.on_hide_host()
-        if self.on_reload_app:
-            self.on_reload_app()
+        on_reload_clicked(self, _btn)
 
     def _on_quit_clicked(self, _btn: Gtk.Button) -> None:
-        if self.on_hide_host is not None:
-            self.on_hide_host()
-        if self.on_quit_app:
-            self.on_quit_app()
-        else:
-            Gtk.main_quit()
+        on_quit_clicked(self, _btn)
 
     def update_linked_status(self, linked: Optional[LinkedAccountsState]) -> None:
         self._linked_state = linked
@@ -2540,46 +2433,13 @@ class SettingsPanel(Gtk.Box):
         self.save_btn.set_label(tr(norm, 'save'))
 
     def _on_update_clicked(self, _btn: Gtk.Button) -> None:
-        lang = self._lang()
-        if self._pending_update_url:
-            self.update_btn.set_sensitive(False)
-            self.update_status_lbl.set_text(tr(lang, 'downloading_update'))
-            self.update_service.download_and_apply_async(
-                self._pending_update_url,
-                lambda ok, msg: GLib.idle_add(self._on_update_applied, ok, msg),
-            )
-            return
+        on_update_clicked(self, _btn)
 
-        self.update_btn.set_sensitive(False)
-        self.update_status_lbl.set_text(tr(lang, 'checking_updates'))
-        self.update_service.check_async(
-            lambda ver, url, err: GLib.idle_add(self._on_update_checked, ver, url, err)
-        )
+    def _on_update_checked(self, ok: bool, info) -> bool:
+        return on_update_checked(self, ok, info)
 
-    def _on_update_checked(self, version, url, error) -> bool:
-        lang = self._lang()
-        self.update_btn.set_sensitive(True)
-        if error:
-            self.update_status_lbl.set_text(f'v{__version__} • {error}')
-        elif version and url:
-            self._pending_update_url = url
-            self._pending_update_ver = version
-            self.update_status_lbl.set_text(tr(lang, 'update_available_lbl', version=version))
-            self.update_btn.set_label(tr(lang, 'install_version', version=version))
-            self.update_btn.get_style_context().add_class('xattendo-btn-primary')
-        else:
-            self.update_status_lbl.set_text(tr(lang, 'up_to_date', version=__version__))
-        return False
-
-    def _on_update_applied(self, ok: bool, msg: str) -> bool:
-        lang = self._lang()
-        if ok:
-            self.update_status_lbl.set_text(tr(lang, 'updated_restarting'))
-            GLib.timeout_add(400, self.update_service.restart_installed)
-        else:
-            self.update_btn.set_sensitive(True)
-            self.update_status_lbl.set_text(tr(lang, 'update_failed', msg=msg))
-        return False
+    def _on_update_applied(self, ok: bool, err: str) -> bool:
+        return on_update_applied(self, ok, err)
 
     def _collapse_all_disclosures(self) -> None:
         for btn, chev_lbl, revealer in self._disclosures:
@@ -2766,13 +2626,8 @@ class SettingsPanel(Gtk.Box):
     def sync_captured_credentials(self) -> None:
         """Kept as a no-op hook for PillWindow credential capture callbacks."""
 
-    def set_available_update(self, version: str, url: str) -> None:
-        self._pending_update_ver = version
-        self._pending_update_url = url
-        lang = self._lang()
-        self.update_status_lbl.set_text(tr(lang, 'update_available_lbl', version=version))
-        self.update_btn.set_label(tr(lang, 'install_version', version=version))
-        self.update_btn.get_style_context().add_class('xattendo-btn-primary')
+    def set_available_update(self, version: Optional[str], download_url: str = '') -> None:
+        set_available_update(self, version, download_url)
 
     @property
     def is_modal_open(self) -> bool:
