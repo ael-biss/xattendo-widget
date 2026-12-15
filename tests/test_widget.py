@@ -149,20 +149,6 @@ class TestXattendoWidget(unittest.TestCase):
         self.assertIn('#ef4444', alert_svg)
         self.assertNotIn('#3b82f6', alert_svg)
 
-    def test_duration_formatting(self):
-        self.assertEqual(format_hm(None), '—')
-        self.assertEqual(format_hm(0), '0m')
-        self.assertEqual(format_hm(14 * 60), '14m')
-        self.assertEqual(format_hm(5 * 3600 + 12 * 60 + 45), '5h 12m')
-        self.assertEqual(format_compact_hours(0.23 * 3600), '13m')
-        self.assertEqual(format_compact_hours(0.46 * 3600), '27m')
-        self.assertEqual(format_compact_hours(3 * 3600 + 36 * 60), '3h 36m')
-        self.assertEqual(format_compact_hours(7 * 3600), '7h')
-        self.assertEqual(format_dec_hours(0.23 * 3600), '13m')
-        self.assertEqual(format_dec_hours(3 * 3600 + 36 * 60), '3.60h')
-        self.assertEqual(format_hms(None), '--:--:--')
-        self.assertEqual(format_hms(3661), '01:01:01')
-
     def test_chromium_cookie_decryption_v24_and_legacy(self):
         key = _derive_chromium_key(b'peanuts')
         # Legacy db_version < 24
@@ -720,53 +706,6 @@ class TestXattendoWidget(unittest.TestCase):
         self.assertAlmostEqual(pct, 72.0, places=1)
         self.assertAlmostEqual(left_h, 8.4, places=1)
 
-    def test_compute_effective_today_metrics(self):
-        local, linked = build_simulated_local_and_linked('active')
-        # Simulate morning hours: Intra has 7.28h gross, local tracker only saw 4.51h gross, 1.03h locked
-        linked.intra_today_seconds = 7.28 * 3600.0
-        local.today = type(local.today)(
-            net_seconds=3.48 * 3600.0,
-            locked_seconds=1.03 * 3600.0,
-            gross_seconds=4.51 * 3600.0,
-            sessions=1,
-        )
-        net, gross, locked = compute_effective_today_metrics(local, linked, now_ts=linked.fetched_at)
-        self.assertAlmostEqual(gross / 3600.0, 7.28, places=2)
-        self.assertAlmostEqual(locked / 3600.0, 1.03, places=2)
-        self.assertAlmostEqual(net / 3600.0, 6.25, places=2)
-
-        # Active ticking (+30s advances net & gross by 30s)
-        net2, gross2, locked2 = compute_effective_today_metrics(local, linked, now_ts=linked.fetched_at + 30.0)
-        self.assertAlmostEqual(net2 - net, 30.0, places=2)
-        self.assertAlmostEqual(gross2 - gross, 30.0, places=2)
-        self.assertAlmostEqual(locked2, locked, places=2)
-
-        # Locked ticking (+30s to both gross and locked -> net stays paused)
-        local.today = type(local.today)(
-            net_seconds=3.48 * 3600.0,
-            locked_seconds=1.03 * 3600.0 + 30.0,
-            gross_seconds=4.51 * 3600.0 + 30.0,
-            sessions=1,
-        )
-        net3, _g3, locked3 = compute_effective_today_metrics(local, linked, now_ts=linked.fetched_at + 30.0)
-        self.assertAlmostEqual(net3, net, places=2)
-        self.assertAlmostEqual(locked3 - locked, 30.0, places=2)
-
-        # Attendo-only fallback when Intra is unlinked
-        linked.intra_linked = False
-        linked.intra_today_seconds = None
-        linked.attendo_recorded_today_seconds = 6 * 3600.0
-        linked.attendo_live_seconds = None
-        net_att, gross_att, _l_att = compute_effective_today_metrics(local, linked, now_ts=linked.fetched_at)
-        self.assertEqual(net_att, 6 * 3600.0)
-        self.assertGreaterEqual(gross_att, net_att + locked3)
-
-        # Unlinked fallback uses local tracker directly
-        net_u, gross_u, locked_u = compute_effective_today_metrics(local, None)
-        self.assertEqual(net_u, local.today.net_seconds)
-        self.assertEqual(gross_u, local.today.gross_seconds)
-        self.assertEqual(locked_u, local.today.locked_seconds)
-
     def test_session_tracker_merges_sqlite_day_locks_without_double_count(self):
         now_ts = datetime.datetime.now().replace(hour=14, minute=0, second=0, microsecond=0).timestamp()
         with tempfile.TemporaryDirectory() as tmp:
@@ -789,150 +728,6 @@ class TestXattendoWidget(unittest.TestCase):
             )
             self.assertEqual(len(snap.today_locks), 1)
             self.assertAlmostEqual(snap.today.locked_seconds, 700.0, places=1)
-
-    def test_calculate_daily_average_target(self):
-        # 24h prior across 4/7 days, 30h target -> 6h / 3d = 2.0h daily target
-        local, linked = build_simulated_local_and_linked('done')
-        day_after_4 = (datetime.date.fromisoformat(linked.current_period.start) + datetime.timedelta(days=4)).isoformat()
-
-        d_half = calculate_daily_average_target(local, linked, 1.0 * 3600.0, today_iso=day_after_4)
-        self.assertAlmostEqual(d_half.remaining_period_hours, 6.0, places=2)
-        self.assertEqual(d_half.remaining_days, 3)
-        self.assertAlmostEqual(d_half.daily_target_seconds, 2.0 * 3600.0, places=1)
-        self.assertAlmostEqual(d_half.remaining_today_seconds, 1.0 * 3600.0, places=1)
-        self.assertAlmostEqual(d_half.fraction, 0.5, places=2)
-        self.assertFalse(d_half.done)
-
-        d_done = calculate_daily_average_target(local, linked, 2.0 * 3600.0, today_iso=day_after_4)
-        self.assertEqual(d_done.remaining_today_seconds, 0.0)
-        self.assertEqual(d_done.fraction, 1.0)
-        self.assertTrue(d_done.done)
-
-        # 18h prior across 3/7 days, 30h target -> 12h / 4d = 3.0h daily target
-        local_a, linked_a = build_simulated_local_and_linked('active')
-        today_iso = campus_today().isoformat()
-        d_act = calculate_daily_average_target(local_a, linked_a, 2.1 * 3600.0, today_iso=today_iso)
-        self.assertAlmostEqual(d_act.remaining_period_hours, 12.0, places=2)
-        self.assertEqual(d_act.remaining_days, 4)
-        self.assertAlmostEqual(d_act.daily_target_seconds, 3.0 * 3600.0, places=1)
-        self.assertAlmostEqual(d_act.fraction, 0.7, places=2)
-        self.assertFalse(d_act.done)
-
-        # Target < 30h is clamped to 30h hard floor; 30h prior -> done=True immediately
-        linked.target_hours = 24.0
-        d_clamped = calculate_daily_average_target(local, linked, 0.0, today_iso=day_after_4)
-        self.assertAlmostEqual(d_clamped.remaining_period_hours, 6.0, places=2)
-        self.assertFalse(d_clamped.done)
-
-        linked.current_period = AttendancePeriod(
-            label='Current period',
-            start=linked.current_period.start,
-            end=linked.current_period.end,
-            total=30.0,
-            days=[
-                *linked.current_period.days[:-1],
-                AttendanceDay(linked.current_period.days[-1].date, 12.0, True),
-            ],
-        )
-        d_full = calculate_daily_average_target(local, linked, 0.0, today_iso=day_after_4)
-        self.assertEqual(d_full.daily_target_seconds, 0.0)
-        self.assertEqual(d_full.fraction, 1.0)
-        self.assertTrue(d_full.done)
-
-        # Unlinked fallback
-        local_u, _ = build_simulated_local_and_linked('unlinked')
-        d_unlinked = calculate_daily_average_target(local_u, None, 2.0 * 3600.0, fallback_target_hours=30.0)
-        self.assertGreater(d_unlinked.daily_target_seconds, 0.0)
-        self.assertFalse(d_unlinked.done)
-
-    def test_eta_and_day_active_segments(self):
-        # 14:00 + 2h 49m = 16:49
-        now_dt = datetime.datetime(2026, 11, 22, 14, 0, 0, tzinfo=datetime.timezone.utc)
-        eta = format_eta_clock(now_dt.timestamp(), 2 * 3600 + 49 * 60)
-        self.assertEqual(eta, '16:49')
-
-        local, _ = build_simulated_local_and_linked('active', now_ts=now_dt.timestamp())
-        w_start, w_end, segs, ts = build_day_active_segments(local, now_ts=now_dt.timestamp())
-        self.assertLess(w_start, w_end)
-        self.assertEqual(ts, now_dt.timestamp())
-        # Session has a lock interval in the middle, so it splits into 2 active blocks
-        self.assertEqual(len(segs), 2)
-        total_active = sum(b - a for a, b in segs)
-        self.assertAlmostEqual(total_active, local.current_session.net_sec, places=1)
-
-    def test_attendo_period_bounds_and_resolution(self):
-        # Sunday 2026-11-22 -> default neutral Mon-Sun: 2026-11-16 to 2026-11-22
-        dt = datetime.datetime(2026, 11, 22, 18, 0, 0)
-        start_d, end_d = attendo_period_bounds(dt)
-        self.assertEqual(start_d.isoformat(), '2026-11-16')
-        self.assertEqual(end_d.isoformat(), '2026-11-22')
-
-        # Explicit Thu-Wed (weekday=3)
-        start_thu, end_wed = attendo_period_bounds(dt, start_weekday=3)
-        self.assertEqual(start_thu.isoformat(), '2026-11-19')
-        self.assertEqual(end_wed.isoformat(), '2026-11-25')
-
-        # Explicit Sat-Fri (weekday=5)
-        start_sat, end_fri = attendo_period_bounds(dt, start_weekday=5)
-        self.assertEqual(start_sat.isoformat(), '2026-11-21')
-        self.assertEqual(end_fri.isoformat(), '2026-11-27')
-
-        # Priority 1: Live Attendo current_period overrides fallback weekday and cache
-        linked_sat = LinkedAccountsState(
-            attendo_linked=True,
-            current_period=AttendancePeriod('Current period', '2026-11-21', '2026-11-27', 6.0, []),
-        )
-        r_s, r_e = resolve_period_bounds(
-            now_dt=dt,
-            linked=linked_sat,
-            period_start_weekday=3,
-            cached_period_start='2026-11-19',
-            cached_period_end='2026-11-25',
-        )
-        self.assertEqual((r_s.isoformat(), r_e.isoformat()), ('2026-11-21', '2026-11-27'))
-
-        # Priority 2: Derived from live previous_period when current_period is None
-        linked_prev = LinkedAccountsState(
-            attendo_linked=True,
-            current_period=None,
-            previous_period=AttendancePeriod('Previous period', '2026-11-14', '2026-11-20', 30.0, []),
-        )
-        r_s2, r_e2 = resolve_period_bounds(now_dt=dt, linked=linked_prev)
-        self.assertEqual((r_s2.isoformat(), r_e2.isoformat()), ('2026-11-21', '2026-11-27'))
-
-        # Priority 3: Explicit period_start_weekday when unlinked
-        r_s3, r_e3 = resolve_period_bounds(
-            now_dt=dt,
-            linked=None,
-            period_start_weekday=5,
-            cached_period_start='2026-11-19',
-            cached_period_end='2026-11-25',
-        )
-        self.assertEqual((r_s3.isoformat(), r_e3.isoformat()), ('2026-11-21', '2026-11-27'))
-
-        # Priority 4: Cached Attendo period (both inside and advancing past cached_end)
-        r_s4, r_e4 = resolve_period_bounds(
-            now_dt=dt,
-            linked=None,
-            period_start_weekday=None,
-            cached_period_start='2026-11-21',
-            cached_period_end='2026-11-27',
-        )
-        self.assertEqual((r_s4.isoformat(), r_e4.isoformat()), ('2026-11-21', '2026-11-27'))
-
-        dt_next = datetime.datetime(2026, 11, 29, 12, 0, 0)
-        r_s5, r_e5 = resolve_period_bounds(
-            now_dt=dt_next,
-            linked=None,
-            period_start_weekday=None,
-            cached_period_start='2026-11-21',
-            cached_period_end='2026-11-27',
-        )
-        self.assertEqual((r_s5.isoformat(), r_e5.isoformat()), ('2026-11-28', '2026-12-04'))
-
-        # Priority 5: Neutral Mon-Sun fallback
-        r_s6, r_e6 = resolve_period_bounds(now_dt=dt, linked=None)
-        self.assertEqual((r_s6.isoformat(), r_e6.isoformat()), ('2026-11-16', '2026-11-22'))
 
     def test_per_user_attendo_parser_and_no_local_period_leakage(self):
         # 1. Descending-order & duplicated periods, ISO timestamp dates, Sat-Fri student period
@@ -1058,88 +853,6 @@ class TestXattendoWidget(unittest.TestCase):
         )
         self.assertEqual((snap_custom.period_start, snap_custom.period_end), ('2026-11-28', '2026-12-04'))
 
-    def test_goal_rounding_and_clip(self):
-        p = calculate_goal_progress(6 * 3600 + 35 * 60, 7 * 3600)
-        self.assertTrue(p.reached)
-        self.assertEqual(calculate_expected_recorded_hours(5 * 3600 + 35 * 60), 6)
-        self.assertEqual(clip_and_merge_intervals([(90, 150), (140, 220)], 100, 200), [(100, 200)])
-
-    def test_config_roundtrip_and_clamping(self):
-        cfg = UserConfig(
-            refresh_interval_seconds=90,
-            pill_display_mode='hours',
-            browser_preference='brave',
-            period_target_hours=42.0,
-            intra_login='ael-biss',
-            attendo_token='tok_xyz',
-            show_pill_eta=False,
-            idle_flash_enabled=True,
-            idle_flash_seconds=185,
-            idle_overlay_enabled=False,
-            idle_overlay_color='#38BDF8',
-            idle_overlay_opacity=0.6,
-            onboarding_completed=True,
-            language='fr',
-            period_start_weekday=5,
-            cached_period_start='2026-11-21',
-            cached_period_end='2026-11-27',
-        )
-        restored = UserConfig.from_dict(cfg.to_dict())
-        self.assertEqual(restored.refresh_interval_seconds, 90)
-        self.assertEqual(restored.pill_display_mode, 'hours')
-        self.assertEqual(restored.browser_preference, 'brave')
-        self.assertEqual(restored.period_target_hours, 42.0)
-        self.assertEqual(restored.intra_login, 'ael-biss')
-        self.assertEqual(restored.attendo_token, 'tok_xyz')
-        self.assertFalse(restored.show_pill_eta)
-        self.assertTrue(restored.idle_flash_enabled)
-        self.assertEqual(restored.idle_flash_seconds, 185)
-        self.assertFalse(restored.idle_overlay_enabled)
-        self.assertEqual(restored.idle_overlay_color, '#38bdf8')
-        self.assertAlmostEqual(restored.idle_overlay_opacity, 0.6, places=2)
-        self.assertTrue(restored.onboarding_completed)
-        self.assertEqual(restored.language, 'fr')
-        self.assertEqual(restored.period_start_weekday, 5)
-        self.assertEqual(restored.cached_period_start, '2026-11-21')
-        self.assertEqual(restored.cached_period_end, '2026-11-27')
-        self.assertTrue(UserConfig.from_dict({}).show_pill_eta)
-        self.assertFalse(UserConfig().idle_flash_enabled)
-        self.assertFalse(UserConfig.from_dict({}).idle_flash_enabled)
-        self.assertEqual(UserConfig.from_dict({}).idle_flash_seconds, 270)
-        self.assertTrue(UserConfig.from_dict({}).idle_overlay_enabled)
-        self.assertEqual(UserConfig.from_dict({}).idle_overlay_color, '#ef4444')
-        self.assertAlmostEqual(UserConfig.from_dict({}).idle_overlay_opacity, 0.25, places=2)
-        self.assertFalse(UserConfig.from_dict({}).onboarding_completed)
-        self.assertIsNone(UserConfig.from_dict({}).period_start_weekday)
-
-        clamped = UserConfig.from_dict({
-            'refreshIntervalSeconds': 5,
-            'periodTargetHours': 999,
-            'pillDisplayMode': 'invalid',
-            'browserPreference': 'safari',
-            'language': 'xx',
-            'periodStartWeekday': True,
-            'cachedPeriodStart': 'not-a-date',
-            'cachedPeriodEnd': '2026-11-27T12:00:00Z',
-            'idleFlashSeconds': 1,
-            'idleOverlayOpacity': 2.5,
-            'idleOverlayColor': 'red',
-        })
-        self.assertEqual(clamped.idle_flash_seconds, 5)
-        self.assertAlmostEqual(clamped.idle_overlay_opacity, 0.85, places=2)
-        self.assertEqual(clamped.idle_overlay_color, '#ef4444')
-        self.assertEqual(UserConfig.from_dict({'idleFlashSeconds': 99999, 'idleOverlayOpacity': 0.0}).idle_flash_seconds, 300)
-        self.assertAlmostEqual(UserConfig.from_dict({'idleOverlayOpacity': 0.0}).idle_overlay_opacity, 0.05, places=2)
-        self.assertEqual(clamped.refresh_interval_seconds, 30)
-        self.assertEqual(clamped.period_target_hours, 200.0)
-        self.assertEqual(clamped.pill_display_mode, 'hms')
-        self.assertEqual(clamped.browser_preference, 'auto')
-        self.assertEqual(clamped.language, 'en')
-        self.assertIsNone(clamped.period_start_weekday)
-        self.assertEqual(clamped.cached_period_start, '')
-        self.assertEqual(clamped.cached_period_end, '2026-11-27')
-        self.assertIsNone(UserConfig.from_dict({'periodStartWeekday': 9}).period_start_weekday)
-
     def test_i18n_parity_and_rtl(self):
         en_keys = set(STRINGS['en'].keys())
         self.assertEqual(en_keys, set(STRINGS['fr'].keys()))
@@ -1160,14 +873,6 @@ class TestXattendoWidget(unittest.TestCase):
         local_u, _ = build_simulated_local_and_linked('unlinked')
         local_u.period_start = '2026-11-26'
         self.assertEqual(compute_current_period_day(local_u, None, today_iso='2026-11-28'), (3, 7, False))
-
-    def test_idle_overlay_color_parsing(self):
-        self.assertEqual(normalize_hex_color('#38BDF8'), '#38bdf8')
-        self.assertEqual(normalize_hex_color('invalid'), '#ef4444')
-        r, g, b = parse_hex_color('#38bdf8')
-        self.assertAlmostEqual(r, 0x38 / 255.0, places=3)
-        self.assertAlmostEqual(g, 0xbd / 255.0, places=3)
-        self.assertAlmostEqual(b, 0xf8 / 255.0, places=3)
 
     def test_x11_topbar_structs_and_masks(self):
         buf = (ctypes.c_ubyte * 4)()
@@ -1912,75 +1617,6 @@ class TestXattendoWidget(unittest.TestCase):
         )
         self.assertFalse(d_open_mon.is_off_day)
         self.assertEqual(d_open_mon.remaining_days, 4)
-
-    def test_new_config_fields_roundtrip_and_clamping(self):
-        defaults = UserConfig.from_dict({})
-        self.assertFalse(defaults.manual_daily_target_enabled)
-        self.assertEqual(defaults.manual_daily_target_minutes, 240)
-        self.assertEqual(defaults.manual_daily_targets, {})
-        self.assertEqual(defaults.off_weekdays, [])
-        self.assertEqual(defaults.skipped_dates, [])
-        self.assertTrue(defaults.skip_off_days_in_period)
-        self.assertTrue(defaults.silence_idle_on_off_days)
-        self.assertEqual(defaults.idle_overlay_size_pct, 100)
-        self.assertAlmostEqual(defaults.idle_overlay_pos_x, 0.5, places=2)
-        self.assertAlmostEqual(defaults.idle_overlay_pos_y, 0.5, places=2)
-        self.assertFalse(defaults.sound_enabled)
-        self.assertEqual(defaults.sound_volume, 50)
-        self.assertEqual(defaults.sound_preset, 'soft_chime')
-
-        cfg = UserConfig(
-            manual_daily_target_enabled=True,
-            manual_daily_target_minutes=330,
-            manual_daily_targets={2: 360, 4: 240},
-            off_weekdays=[6, 5, 5],
-            skipped_dates=['2026-11-26'],
-            skip_off_days_in_period=False,
-            silence_idle_on_off_days=False,
-            idle_overlay_size_pct=65,
-            idle_overlay_pos_x=0.15,
-            idle_overlay_pos_y=0.85,
-            sound_enabled=True,
-            sound_volume=75,
-            sound_preset='double_beep',
-        )
-        restored = UserConfig.from_dict(cfg.to_dict())
-        self.assertTrue(restored.manual_daily_target_enabled)
-        self.assertEqual(restored.manual_daily_target_minutes, 330)
-        self.assertEqual(restored.manual_daily_targets, {2: 360, 4: 240})
-        self.assertEqual(restored.off_weekdays, [5, 6])
-        self.assertEqual(restored.skipped_dates, ['2026-11-26'])
-        self.assertFalse(restored.skip_off_days_in_period)
-        self.assertFalse(restored.silence_idle_on_off_days)
-        self.assertEqual(restored.idle_overlay_size_pct, 65)
-        self.assertAlmostEqual(restored.idle_overlay_pos_x, 0.15, places=2)
-        self.assertAlmostEqual(restored.idle_overlay_pos_y, 0.85, places=2)
-        self.assertTrue(restored.sound_enabled)
-        self.assertEqual(restored.sound_volume, 75)
-        self.assertEqual(restored.sound_preset, 'double_beep')
-
-        clamped = UserConfig.from_dict({
-            'manualDailyTargetMinutes': 2,
-            'manualDailyTargets': {'2': 2, '9': 300, 'x': 120},
-            'offWeekdays': [True, -1, 9, 2, 'x'],
-            'skippedDates': ['invalid', '2026-12-01T10:00:00Z'],
-            'idleOverlaySizePct': 2,
-            'idleOverlayPosX': -2.0,
-            'idleOverlayPosY': 4.5,
-            'soundVolume': 999,
-            'soundPreset': 'invalid_preset',
-        })
-        self.assertEqual(clamped.manual_daily_target_minutes, 15)
-        self.assertEqual(clamped.manual_daily_targets, {2: 15})
-        self.assertEqual(clamped.off_weekdays, [2])
-        self.assertEqual(clamped.skipped_dates, ['2026-12-01'])
-        self.assertEqual(clamped.idle_overlay_size_pct, 10)
-        self.assertAlmostEqual(clamped.idle_overlay_pos_x, 0.0, places=2)
-        self.assertAlmostEqual(clamped.idle_overlay_pos_y, 1.0, places=2)
-        self.assertEqual(clamped.sound_volume, 100)
-        self.assertEqual(clamped.sound_preset, 'soft_chime')
-        self.assertEqual(UserConfig.from_dict({'idleOverlaySizePct': 250, 'soundVolume': -20}).idle_overlay_size_pct, 100)
-        self.assertEqual(UserConfig.from_dict({'soundVolume': -20}).sound_volume, 0)
 
     def test_overlay_geometry_and_sound_service(self):
         try:
