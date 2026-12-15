@@ -1,10 +1,9 @@
-"""Data models for configuration, local session tracking, and linked 42 Intra / Attendo accounts."""
+"""User configuration dataclass and serialization helpers."""
 
 from dataclasses import dataclass, field
 import datetime
 import math
-import re
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional
 
 from xattendo_widget.constants import (
     DEFAULT_ALMOST_GOAL_MINUTES,
@@ -35,28 +34,10 @@ from xattendo_widget.constants import (
     VALID_SOUND_PRESETS,
 )
 from xattendo_widget.i18n import normalize_lang
+from xattendo_widget.models.colors import normalize_hex_color
 
 VALID_PILL_MODES = ('hms', 'hours', 'period_pct')
 VALID_BROWSERS = ('auto', 'brave', 'firefox', 'chrome', 'none')
-_HEX_COLOR_RE = re.compile(r'^#[0-9a-fA-F]{6}$')
-
-
-def normalize_hex_color(raw: object, default: str = DEFAULT_IDLE_OVERLAY_COLOR) -> str:
-    """Validate #rrggbb hex color string and return lowercase normalized value."""
-    if isinstance(raw, str):
-        text = raw.strip()
-        if _HEX_COLOR_RE.match(text):
-            return text.lower()
-    return default
-
-
-def parse_hex_color(hex_color: str) -> Tuple[float, float, float]:
-    """Convert a #rrggbb hex string into normalized (r, g, b) floats in [0.0, 1.0]."""
-    clean = normalize_hex_color(hex_color, DEFAULT_IDLE_OVERLAY_COLOR)
-    r = int(clean[1:3], 16) / 255.0
-    g = int(clean[3:5], 16) / 255.0
-    b = int(clean[5:7], 16) / 255.0
-    return (r, g, b)
 
 
 def _max_weekly_off_days_for_target(target_hours: float) -> int:
@@ -363,182 +344,3 @@ class UserConfig:
             cached_period_end=_clean_iso_date(data.get('cachedPeriodEnd')),
         )
 
-
-@dataclass(frozen=True)
-class LockPeriod:
-    start: str
-    end: str
-    seconds: float
-    ongoing: bool = False
-
-
-@dataclass(frozen=True)
-class AttendanceDay:
-    date: str
-    hours: float
-    counted: bool
-
-
-@dataclass(frozen=True)
-class AttendancePeriod:
-    label: str
-    start: str
-    end: str
-    total: float
-    days: List[AttendanceDay] = field(default_factory=list)
-
-    @property
-    def counted_days(self) -> int:
-        return sum(1 for d in self.days if d.counted)
-
-
-@dataclass(frozen=True)
-class AttendanceGoal:
-    target_seconds: float
-    remaining_seconds: float
-    remaining_days: int
-    daily_seconds: Optional[float]
-
-
-@dataclass(frozen=True)
-class GoalProgress:
-    target_seconds: Optional[float]
-    required_seconds: Optional[float]
-    remaining_seconds: Optional[float]
-    minutes_left: Optional[int]
-    percent: Optional[int]
-    reached: bool
-
-
-@dataclass(frozen=True)
-class DailyTargetProgress:
-    remaining_period_hours: float
-    remaining_days: int
-    daily_target_seconds: float
-    today_net_seconds: float
-    remaining_today_seconds: float
-    fraction: float
-    done: bool
-    is_manual_target: bool = False
-    is_off_day: bool = False
-
-
-@dataclass(frozen=True)
-class AutoDailyPlan:
-    remaining_period_hours: float
-    target_hours: float
-    working_dates: Tuple[datetime.date, ...]
-    working_days: int
-    today_is_off: bool
-    pinned_weekdays: Tuple[int, ...]
-    pinned_remaining_hours: float
-    unpinned_remaining_days: int
-    auto_remaining_hours: float
-    auto_per_day_hours: float
-    exceeds_24h: bool
-
-
-@dataclass(frozen=True)
-class BonusDayEntry:
-    date: str
-    hours: float
-
-
-@dataclass(frozen=True)
-class PeriodDaySlot:
-    slot_index: int
-    date: str
-    weekday: int
-    status: str  # 'past_done' | 'today' | 'upcoming'
-    counted: bool
-    logged_hours: float
-    target_hours: float
-    is_off: bool
-    is_custom: bool
-    is_editable: bool
-    can_toggle_off: bool
-
-
-@dataclass(frozen=True)
-class PeriodGoalsPlan:
-    attendo_min_hours: float
-    target_hours: float
-    achieved_prior_hours: float
-    achieved_today_hours: float
-    achieved_total_hours: float
-    bonus_days: Tuple[BonusDayEntry, ...]
-    bonus_total_hours: float
-    counted_days_so_far: int
-    remaining_to_target_hours: float
-    remaining_from_prior_hours: float
-    slots: Tuple[PeriodDaySlot, ...]
-    working_dates: Tuple[datetime.date, ...]
-    working_days: int
-    today_is_off: bool
-    today_target_hours: float
-    today_surplus_hours: float
-    auto_per_day_hours: float
-    today_auto_per_day_hours: float
-    planned_total_hours: float
-    shortfall_hours: float
-    exceeds_24h: bool
-    is_valid: bool
-    invalid_reason: str
-
-
-@dataclass(frozen=True)
-class SessionRecord:
-    host: str
-    session_id: str
-    start_ts: float
-    end_ts: float
-    live: bool
-    locked_now: bool
-    gross_sec: float
-    locked_sec: float
-    net_sec: float
-    lock_count: int
-    intervals: List[List[Optional[float]]] = field(default_factory=list)
-
-
-@dataclass(frozen=True)
-class WindowTotals:
-    net_seconds: float
-    locked_seconds: float
-    gross_seconds: float
-    sessions: int
-
-
-@dataclass
-class LocalTrackerSnapshot:
-    now_ts: float
-    current_session: Optional[SessionRecord]
-    today: WindowTotals
-    period_start: str
-    period_end: str
-    period: WindowTotals
-    week: WindowTotals
-    month: WindowTotals
-    today_locks: List[LockPeriod] = field(default_factory=list)
-    recent_sessions: List[SessionRecord] = field(default_factory=list)
-
-
-@dataclass
-class LinkedAccountsState:
-    attendo_linked: bool = False
-    attendo_error: Optional[str] = None
-    intra_linked: bool = False
-    intra_error: Optional[str] = None
-    login: Optional[str] = None
-    target_hours: Optional[float] = None
-    current_period: Optional[AttendancePeriod] = None
-    previous_period: Optional[AttendancePeriod] = None
-    attendo_live_seconds: Optional[float] = None
-    attendo_recorded_today_seconds: Optional[float] = None
-    intra_today_seconds: Optional[float] = None
-    intra_yesterday_seconds: Optional[float] = None
-    intra_period_seconds: Optional[float] = None
-    intra_week_seconds: Optional[float] = None
-    intra_month_seconds: Optional[float] = None
-    intra_daily: Dict[str, float] = field(default_factory=dict)
-    fetched_at: float = 0.0
