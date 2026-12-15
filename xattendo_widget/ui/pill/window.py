@@ -55,6 +55,7 @@ from xattendo_widget.services.x11_topbar import (
 from xattendo_widget.ui.history_window import HistoryWindow
 from xattendo_widget.ui.idle_overlay import IdleFlashOverlay
 from xattendo_widget.ui.onboarding_window import OnboardingWindow
+from xattendo_widget.ui.pill.idle_coordinator import IdleFlashCoordinator
 from xattendo_widget.ui.pill.positioning import PillPositionController
 from xattendo_widget.ui.popup_window import PopupWindow
 from xattendo_widget.ui.ring_widget import ProgressRing
@@ -83,6 +84,7 @@ class PillWindow(Gtk.Window):
         win_type = Gtk.WindowType.POPUP if self._top_bar_mode else Gtk.WindowType.TOPLEVEL
         super().__init__(type=win_type)
         self.positioner = PillPositionController(self)
+        self.idle_coordinator = IdleFlashCoordinator(self)
 
         self.config_service = config_service
         self.session_tracker = session_tracker
@@ -760,6 +762,14 @@ class PillWindow(Gtk.Window):
 
     # --- Pre-Lock Idle Flash ---
 
+    @property
+    def _idle_flashing(self) -> bool:
+        return self.idle_coordinator.flashing
+
+    @_idle_flashing.setter
+    def _idle_flashing(self, val: bool) -> None:
+        self.idle_coordinator.flashing = val
+
     def _preview_idle_overlay(
         self,
         color_hex: str,
@@ -768,116 +778,31 @@ class PillWindow(Gtk.Window):
         pos_x: float = DEFAULT_IDLE_OVERLAY_POS_X,
         pos_y: float = DEFAULT_IDLE_OVERLAY_POS_Y,
     ) -> None:
-        self.idle_overlay.preview(color_hex, opacity, size_pct=size_pct, pos_x=pos_x, pos_y=pos_y)
+        self.idle_coordinator.preview_overlay(color_hex, opacity, size_pct=size_pct, pos_x=pos_x, pos_y=pos_y)
 
     def _idle_flash_threshold_seconds(self) -> float:
-        return float(self.config_service.config.idle_flash_seconds)
+        return self.idle_coordinator.threshold_seconds()
 
     def _get_effective_idle_seconds(self) -> Optional[float]:
-        if self.simulate == 'idle':
-            return self._idle_flash_threshold_seconds() + 5.0
-        if self.simulate is not None:
-            return 0.0
-        return self._idle_monitor.get_idle_seconds()
+        return self.idle_coordinator.effective_idle_seconds()
 
     def _should_idle_flash(self, locked_now: bool) -> bool:
-        cfg = self.config_service.config
-        if not cfg.idle_flash_enabled or locked_now:
-            return False
-        if self.simulate != 'idle' and cfg.silence_idle_on_off_days and is_date_skipped(
-            campus_today(),
-            cfg.off_weekdays,
-            cfg.skipped_dates,
-            cfg.unskipped_dates,
-        ):
-            return False
-        if self._x11_monitor is not None and self._x11_monitor.screensaver_active:
-            return False
-        if self._hidden_by_env and not cfg.idle_overlay_enabled:
-            return False
-        idle_sec = self._get_effective_idle_seconds()
-        return idle_sec is not None and idle_sec >= self._idle_flash_threshold_seconds()
+        return self.idle_coordinator.should_flash(locked_now)
 
     def _apply_idle_flash_visuals(self) -> None:
-        ctx = self.pill.get_style_context()
-        cfg = self.config_service.config
-        if not self._idle_flashing:
-            ctx.remove_class('idle-warning')
-            ctx.remove_class('idle-flash-on')
-            self.ring_widget.set_state(self._ring_base_fraction, self._ring_base_state)
-            self.idle_overlay.hide_flash()
-            return
-        ctx.add_class('idle-warning')
-        if self._idle_flash_phase:
-            ctx.add_class('idle-flash-on')
-            self.ring_widget.set_state(self._ring_base_fraction, 'alert_bright')
-        else:
-            ctx.remove_class('idle-flash-on')
-            self.ring_widget.set_state(self._ring_base_fraction, 'alert')
-
-        if cfg.idle_overlay_enabled:
-            self.idle_overlay.show_flash(
-                cfg.idle_overlay_color,
-                cfg.idle_overlay_opacity,
-                self._idle_flash_phase,
-                size_pct=cfg.idle_overlay_size_pct,
-                pos_x=cfg.idle_overlay_pos_x,
-                pos_y=cfg.idle_overlay_pos_y,
-            )
-        else:
-            self.idle_overlay.hide_flash()
-
-    def _maybe_play_idle_sound(self) -> None:
-        if self.simulate == 'idle':
-            return
-        cfg = self.config_service.config
-        if not cfg.sound_enabled:
-            return
-        now_mono = time.monotonic()
-        if (now_mono - self._last_idle_sound_mono) >= IDLE_SOUND_REPEAT_SECONDS:
-            if self.sound_service.play_alert(cfg.sound_enabled, cfg.sound_volume, kind=cfg.sound_preset):
-                self._last_idle_sound_mono = now_mono
+        self.idle_coordinator.apply_visuals()
 
     def _start_idle_flash(self) -> None:
-        if self._idle_flashing:
-            return
-        self._idle_flashing = True
-        self._idle_flash_phase = True
-        self._apply_idle_flash_visuals()
-        self._maybe_play_idle_sound()
-        if self._flash_source_id is None:
-            self._flash_source_id = GLib.timeout_add(IDLE_FLASH_INTERVAL_MS, self._on_idle_flash_step)
+        self.idle_coordinator.start()
 
     def _stop_idle_flash(self) -> None:
-        if self._flash_source_id is not None:
-            GLib.source_remove(self._flash_source_id)
-            self._flash_source_id = None
-        if not self._idle_flashing:
-            return
-        self._idle_flashing = False
-        self._idle_flash_phase = False
-        self._last_idle_sound_mono = 0.0
-        self._apply_idle_flash_visuals()
+        self.idle_coordinator.stop()
 
     def _on_idle_flash_step(self) -> bool:
-        if not self._idle_flashing:
-            self._flash_source_id = None
-            return False
-        local = self._current_local_for_ui()
-        locked_now = bool(local and local.current_session and local.current_session.locked_now)
-        if not self._should_idle_flash(locked_now):
-            self._flash_source_id = None
-            self._stop_idle_flash()
-            return False
-        self._idle_flash_phase = not self._idle_flash_phase
-        self._apply_idle_flash_visuals()
-        self._maybe_play_idle_sound()
-        return True
+        return self.idle_coordinator.step()
 
     def _on_user_activity(self) -> None:
-        self._idle_monitor.record_activity()
-        if self._idle_flashing and self.simulate != 'idle':
-            self._stop_idle_flash()
+        self.idle_coordinator.on_user_activity()
 
     def _on_tick(self) -> bool:
         if self._top_bar_mode:
