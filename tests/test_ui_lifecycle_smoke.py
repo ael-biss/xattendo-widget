@@ -155,7 +155,7 @@ class TestUiLifecycleSmoke(unittest.TestCase):
             from run import AppController
         except ImportError:
             self.skipTest('PyGObject (gi) not installed')
-        with patch('xattendo_widget.ui.pill_window.is_x11_session', return_value=False):
+        with patch('xattendo_widget.ui.pill.window.is_x11_session', return_value=False):
             ctrl = AppController(simulate='active')
             try:
                 pill = ctrl.pill

@@ -250,8 +250,8 @@ class TestDesktopAndSystem(unittest.TestCase):
             def __init__(self, simulate):
                 self.simulate = simulate
 
-        with patch('xattendo_widget.ui.pill_window.ensure_desktop_entry') as mock_ensure, \
-             patch('xattendo_widget.ui.pill_window.Gtk.main_quit') as mock_quit:
+        with patch('xattendo_widget.ui.pill.window.ensure_desktop_entry') as mock_ensure, \
+             patch('xattendo_widget.ui.pill.window.Gtk.main_quit') as mock_quit:
             PillWindow.quit_app(_DummyPill(simulate=None))
             mock_ensure.assert_called_once_with()
             mock_quit.assert_called_once_with()
