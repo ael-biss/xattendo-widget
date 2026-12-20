@@ -48,8 +48,8 @@ uninstall:
 run:
 	@pkill -f "xattendo-widget/[r]un.py" 2>/dev/null || true
 	@pkill -f "\.local/bin/[x]attendo-widget" 2>/dev/null || true
-	@nohup python3 "$(CURDIR)/run.py" >/dev/null 2>&1 </dev/null &
-	@echo "✔ Xattendo Desktop Widget started from source! (Left-click: details, Right-click: settings, Drag: move)"
+	@nohup env XATTENDO_UPDATE_URL="" XATTENDO_UPDATE_SSE_URL="" python3 "$(CURDIR)/run.py" >/dev/null 2>&1 </dev/null &
+	@echo "✔ Xattendo Desktop Widget started from source! (dev logging on, self-updates disabled)"
 
 stop:
 	@pkill -f "xattendo-widget/[r]un.py" 2>/dev/null || true
@@ -82,7 +82,7 @@ clear-cookies:
 		nohup "$(INSTALL_BIN)" >/dev/null 2>&1 </dev/null & \
 		echo "✔ Cleared embedded cookies & tokens and restarted installed widget to sync."; \
 	elif [ $$was_src -eq 1 ]; then \
-		nohup python3 "$(CURDIR)/run.py" >/dev/null 2>&1 </dev/null & \
+		nohup env XATTENDO_UPDATE_URL="" XATTENDO_UPDATE_SSE_URL="" python3 "$(CURDIR)/run.py" >/dev/null 2>&1 </dev/null & \
 		echo "✔ Cleared embedded cookies & tokens and restarted dev widget to sync."; \
 	else \
 		echo "✔ Cleared embedded cookies & saved tokens."; \

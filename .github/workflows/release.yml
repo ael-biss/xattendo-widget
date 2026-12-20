@@ -29,14 +29,24 @@ jobs:
       - name: Build bytecode-only bundle (.pyz)
         run: python3 scripts/build_bundle.py
 
+      - name: Classify tag (stable vs prerelease)
+        id: tag_kind
+        run: |
+          if [[ "${GITHUB_REF_NAME}" == *-* ]]; then
+            echo "prerelease=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "prerelease=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           files: dist/xattendo-widget.pyz
           generate_release_notes: true
+          prerelease: ${{ steps.tag_kind.outputs.prerelease == 'true' }}
 
       - name: Notify running widgets via SSE push
-        if: success()
+        if: success() && steps.tag_kind.outputs.prerelease != 'true'
         continue-on-error: true
         run: |
           curl -fsS --max-time 10 \
