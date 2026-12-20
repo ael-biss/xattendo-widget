@@ -22,7 +22,6 @@ from xattendo_widget.services.desktop_entry import (
     quote_desktop_exec_arg,
     resolve_launch_command,
 )
-from xattendo_widget.services.system_service import SystemService
 
 
 class TestDesktopAndSystem(unittest.TestCase):

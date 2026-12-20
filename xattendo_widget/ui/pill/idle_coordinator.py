@@ -3,10 +3,13 @@
 import time
 from typing import Optional
 
-import gi
+try:
+    import gi
 
-gi.require_version("Gtk", "3.0")
-from gi.repository import GLib
+    gi.require_version("Gtk", "3.0")
+    from gi.repository import GLib
+except (ImportError, ValueError):
+    GLib = None
 
 from xattendo_widget.constants import (
     DEFAULT_IDLE_OVERLAY_POS_X,

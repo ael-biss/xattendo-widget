@@ -5,10 +5,13 @@ import math
 import time
 from typing import Callable, Optional, Set, Tuple
 
-import gi
+try:
+    import gi
 
-gi.require_version("Gtk", "3.0")
-from gi.repository import GLib
+    gi.require_version("Gtk", "3.0")
+    from gi.repository import GLib
+except (ImportError, ValueError):
+    GLib = None
 
 from xattendo_widget.constants import UPDATE_UNLOCK_CHECK_COOLDOWN_SECONDS
 from xattendo_widget.core.calculator import (
