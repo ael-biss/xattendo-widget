@@ -33,12 +33,13 @@ class TestUiPopupSmoke(unittest.TestCase):
                 cfg.unskipped_dates = []
                 cfg.pill_display_mode = "time"
                 cfg.show_daily_finish_on_pill = True
+                cfg.show_locked_time = True
                 pill._on_tick()
-                self.assertEqual(
-                    pill.popup_win.version_lbl.get_text(), f"v{__version__}"
-                )
+                self.assertFalse(hasattr(pill.popup_win, "version_lbl"))
+                self.assertNotIn("c21", pill.popup_win.sub_lbl.get_text())
                 self.assertIsInstance(pill.popup_win.pin_icon, HeaderIcon)
                 self.assertIsInstance(pill.popup_win.refresh_icon, HeaderIcon)
+                self.assertIsInstance(pill.popup_win.settings_icon, HeaderIcon)
                 self.assertEqual(pill.name_lbl.get_visible(), expect_done)
                 self.assertEqual(
                     pill.ring_widget._state, "done" if expect_done else "active"
@@ -108,7 +109,26 @@ class TestUiPopupSmoke(unittest.TestCase):
 
                     pill.popup_win.set_card_hovered("attendo", True)
                     self.assertTrue(pill.popup_win.days_bar._show_labels)
-                    self.assertIn("to go", pill.popup_win.attendo_days_lbl.get_text())
+                    self.assertEqual(len(pill.popup_win.days_bar._day_hours), 7)
+                    self.assertFalse(pill.popup_win.attendo_days_lbl.get_visible())
+                    pill.popup_win.days_bar.set_hovered_index(0)
+                    pill.popup_win._render_attendo_card()
+                    self.assertTrue(pill.popup_win.attendo_days_lbl.get_visible())
+                    self.assertIn("6h", pill.popup_win.attendo_days_lbl.get_text())
+                    pill.popup_win.days_bar.set_hovered_index(None)
+
+                    # Disabling show_locked_time hides the locked badge on Today card
+                    cfg.show_locked_time = False
+                    pill.popup_win.set_card_hovered("today", False)
+                    pill.popup_win.update_content(
+                        pill.local_snapshot, pill.linked_state
+                    )
+                    self.assertFalse(pill.popup_win.today_locked_badge.get_visible())
+                    cfg.show_locked_time = True
+                    pill.popup_win.update_content(
+                        pill.local_snapshot, pill.linked_state
+                    )
+                    self.assertTrue(pill.popup_win.today_locked_badge.get_visible())
 
                     # Hit-testing over middle of windowed child widgets (HoverProgressBar / CountedDaysBar)
                     from gi.repository import Gtk as _GtkHit
@@ -203,12 +223,14 @@ class TestUiPopupSmoke(unittest.TestCase):
                     self.assertIsInstance(pill.popup_win.settings_panel, _Gtk.Box)
                     self.assertFalse(pill.settings_win.contains_screen_point(100, 100))
 
-                    # Switching to Settings via bottom nav keeps popup open, hides main header, and blocks outside dismiss
+                    # Switching to Settings via top header SVG gear keeps popup open, hides main header, and blocks outside dismiss
+                    self.assertFalse(hasattr(pill.popup_win, "nav_overview_btn"))
+                    self.assertFalse(hasattr(pill.popup_win, "nav_settings_btn"))
                     pill.popup_win.toggle_near(
                         pill, pill.local_snapshot, pill.linked_state
                     )
                     self.assertTrue(pill.popup_win.allows_outside_dismiss)
-                    pill.popup_win.nav_settings_btn.clicked()
+                    pill.popup_win.settings_icon_btn.clicked()
                     self.assertTrue(pill.popup_win.get_visible())
                     self.assertTrue(pill.settings_win.get_visible())
                     self.assertEqual(
@@ -216,13 +238,8 @@ class TestUiPopupSmoke(unittest.TestCase):
                     )
                     self.assertFalse(pill.popup_win.main_header_wrap.get_visible())
                     self.assertTrue(
-                        pill.popup_win.nav_settings_btn.get_style_context().has_class(
-                            "active"
-                        )
-                    )
-                    self.assertFalse(
-                        pill.popup_win.nav_overview_btn.get_style_context().has_class(
-                            "active"
+                        pill.popup_win.settings_icon_btn.get_style_context().has_class(
+                            "pinned"
                         )
                     )
                     self.assertFalse(pill.popup_win.allows_outside_dismiss)
@@ -238,9 +255,9 @@ class TestUiPopupSmoke(unittest.TestCase):
                     )
                     self.assertTrue(pill.popup_win.main_header_wrap.get_visible())
                     self.assertTrue(pill.popup_win.allows_outside_dismiss)
-                    self.assertTrue(
-                        pill.popup_win.nav_overview_btn.get_style_context().has_class(
-                            "active"
+                    self.assertFalse(
+                        pill.popup_win.settings_icon_btn.get_style_context().has_class(
+                            "pinned"
                         )
                     )
                     pill.popup_win._on_focus_out(pill.popup_win, None)
@@ -290,6 +307,7 @@ class TestUiPopupSmoke(unittest.TestCase):
                         )
                     pill.settings_win._switch_tab("general")
 
+                    self.assertTrue(hasattr(pill.settings_win, "show_locked_time_switch"))
                     self.assertTrue(hasattr(pill.settings_win, "idle_flash_switch"))
                     self.assertEqual(
                         pill.settings_win.idle_flash_switch.get_active(),
@@ -349,6 +367,7 @@ class TestUiPopupSmoke(unittest.TestCase):
                     )
                     self.assertIsNotNone(pill.popup_win.pin_icon._rsvg_handle)
                     self.assertIsNotNone(pill.popup_win.refresh_icon._rsvg_handle)
+                    self.assertIsNotNone(pill.popup_win.settings_icon._rsvg_handle)
                     self.assertEqual(
                         pill.settings_win.idle_overlay_switch.get_active(),
                         pill.config_service.config.idle_overlay_enabled,

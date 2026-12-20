@@ -75,6 +75,22 @@ class PopupHoverController:
         for name in ("today", "period", "attendo"):
             self.set_card_hovered(name, name == hovered_card)
 
+        # Track hovered day slot inside the week-days bar for live per-day breakdown
+        day_idx: Optional[int] = None
+        if hovered_card == "attendo":
+            bar = self.popup.days_bar
+            bar_coords = bar.translate_coordinates(self.popup, 0, 0)
+            if bar_coords is not None:
+                bx, by = bar_coords
+                bar_alloc = bar.get_allocation()
+                if (
+                    bx <= px <= bx + bar_alloc.width
+                    and by - 4 <= py <= by + bar_alloc.height + 4
+                ):
+                    day_idx = bar.index_at_x(px - bx)
+        if self.popup.days_bar.set_hovered_index(day_idx):
+            self.popup._render_attendo_card()
+
         gdk_win = self.popup.get_window()
         if gdk_win is not None:
             if hovered_card is not None:

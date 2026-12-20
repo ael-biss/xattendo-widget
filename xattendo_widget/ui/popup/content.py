@@ -29,7 +29,6 @@ from xattendo_widget.ui.styles import apply_rtl_layout
 
 def apply_popup_language(popup, lang: str) -> None:
     ltr_list = [
-        popup.version_lbl,
         popup.sub_lbl,
         popup.today_right_lbl,
         popup.today_bottom_lbl,
@@ -57,9 +56,8 @@ def apply_popup_language(popup, lang: str) -> None:
         "Today's active time" if lang == "en" else tr(lang, "todays_active_time")
     )
     popup.attendo_title_lbl.set_text(tr(lang, "attendo_this_week_title"))
-    popup.nav_overview_btn.set_label(tr(lang, "tab_overview"))
-    popup.nav_settings_btn.set_label(tr(lang, "tab_settings"))
     popup.refresh_icon_btn.set_tooltip_text(tr(lang, "refresh"))
+    popup.settings_icon_btn.set_tooltip_text(tr(lang, "settings"))
     popup.update_req_title_lbl.set_text(tr(lang, "update_required_title"))
     popup.update_req_desc_lbl.set_text(tr(lang, "update_required_desc"))
     if popup._pending_update is not None:
@@ -68,6 +66,36 @@ def apply_popup_language(popup, lang: str) -> None:
     popup._render_today_card()
     popup._render_period_card()
     popup._render_attendo_card()
+    update_calibration_banner(popup, popup._last_local, popup._last_linked)
+
+
+def update_calibration_banner(
+    popup,
+    local: Optional[LocalTrackerSnapshot],
+    linked: Optional[LinkedAccountsState],
+) -> None:
+    if not hasattr(popup, "calibration_banner_box"):
+        return
+    lang = popup._lang()
+    show = bool(
+        local is not None
+        and local.calibration_pending
+        and (local.calibration_ready_to_snapshot or not local.calibration_dismissed)
+    )
+    if not show:
+        popup.calibration_banner_box.hide()
+        return
+    if local is not None and local.calibration_ready_to_snapshot:
+        popup.calibration_title_lbl.set_text(tr(lang, "calibration_ready_title"))
+        popup.calibration_desc_lbl.set_text(tr(lang, "calibration_ready_body"))
+        popup.calibration_action_btn.set_label(tr(lang, "calibration_sync_btn"))
+    else:
+        popup.calibration_title_lbl.set_text(tr(lang, "calibration_banner_title"))
+        popup.calibration_desc_lbl.set_text(tr(lang, "calibration_banner_body"))
+        popup.calibration_action_btn.set_label(tr(lang, "calibration_later_btn"))
+    popup.calibration_banner_box.show()
+    for child in popup.calibration_banner_box.get_children():
+        child.show_all()
 
 
 def update_popup_content(
@@ -87,10 +115,9 @@ def update_popup_content(
     parts = []
     if linked and linked.login:
         parts.append(linked.login)
-    if cur:
+    if cur and cur.host:
         parts.append(cur.host.split(".")[0])
-        parts.append(cur.session_id)
-    popup.sub_lbl.set_text(", ".join(parts) if parts else "x11")
+    popup.sub_lbl.set_text(" · ".join(parts) if parts else "x11")
 
     # Status pill
     s_ctx = popup.status_pill.get_style_context()
@@ -183,18 +210,76 @@ def update_popup_content(
         skipped_dates=cfg.skipped_dates,
         unskipped_dates=cfg.unskipped_dates,
     )
-    start_wd = 0
+    start_date: Optional[datetime.date] = None
     if p_start and len(p_start) >= 10:
         try:
-            start_wd = datetime.date.fromisoformat(p_start[:10]).weekday()
+            start_date = datetime.date.fromisoformat(p_start[:10])
         except ValueError:
-            start_wd = 0
-    day_labels = [tr(lang, f"wd_initial_{(start_wd + i) % 7}") for i in range(7)]
+            start_date = None
+    start_wd = start_date.weekday() if start_date is not None else 0
+    day_labels = [tr(lang, f"wd_short_{(start_wd + i) % 7}") for i in range(7)]
+
+    today_date = campus_now(datetime.datetime.fromtimestamp(local.now_ts)).date()
+    attendo_days_by_iso = {}
+    if linked and linked.attendo_linked and linked.current_period:
+        for d in linked.current_period.days:
+            if d.date:
+                attendo_days_by_iso[d.date[:10]] = d
+
+    day_hours = []
+    day_counted_flags = []
+    day_slot_meta = []
+    for i in range(7):
+        slot_date = (
+            (start_date + datetime.timedelta(days=i))
+            if start_date is not None
+            else None
+        )
+        slot_iso = slot_date.isoformat() if slot_date is not None else ""
+        is_today_slot = (i == day_num - 1) or (
+            slot_date is not None and slot_date == today_date
+        )
+        is_future_slot = (
+            slot_date is not None and slot_date > today_date
+            if start_date is not None
+            else (i > day_num - 1)
+        )
+        rec = attendo_days_by_iso.get(slot_iso)
+        if is_today_slot:
+            hrs = today_net / 3600.0
+            is_cnt = bool((daily.done and not daily.is_off_day) or today_counted or (rec and rec.counted))
+        elif rec is not None:
+            hrs = float(rec.hours)
+            is_cnt = bool(rec.counted)
+        elif not is_future_slot and linked and linked.intra_daily and slot_iso in linked.intra_daily:
+            hrs = float(linked.intra_daily[slot_iso]) / 3600.0
+            is_cnt = False
+        elif is_future_slot:
+            hrs = None
+            is_cnt = False
+        else:
+            hrs = 0.0
+            is_cnt = False
+        day_hours.append(hrs)
+        day_counted_flags.append(is_cnt)
+        day_slot_meta.append(
+            {
+                "label": day_labels[i],
+                "date": slot_iso,
+                "hours": hrs,
+                "counted": is_cnt,
+                "is_today": is_today_slot,
+                "is_future": is_future_slot,
+                "is_off": i in skipped_indices,
+            }
+        )
 
     att_linked = bool(linked and linked.attendo_linked)
+    attendo_total_h = 0.0
     if att_linked and linked and linked.current_period:
         cp = linked.current_period
         counted_days = cp.counted_days
+        attendo_total_h = float(cp.total)
         popup.attendo_val_lbl.set_text(format_compact_hours(cp.total * 3600.0))
         popup.days_bar.set_days(
             counted_days,
@@ -203,6 +288,8 @@ def update_popup_content(
             today_done=bool((daily.done and not daily.is_off_day) or today_counted),
             skipped_indices=skipped_indices,
             day_labels=day_labels,
+            day_hours=day_hours,
+            day_counted=day_counted_flags,
         )
     elif att_linked:
         counted_days = 0
@@ -214,6 +301,8 @@ def update_popup_content(
             today_done=bool(daily.done and not daily.is_off_day),
             skipped_indices=skipped_indices,
             day_labels=day_labels,
+            day_hours=day_hours,
+            day_counted=day_counted_flags,
         )
     else:
         counted_days = 0
@@ -225,12 +314,15 @@ def update_popup_content(
             today_done=bool(daily.done and not daily.is_off_day),
             skipped_indices=skipped_indices,
             day_labels=day_labels,
+            day_hours=day_hours,
+            day_counted=day_counted_flags,
         )
 
     popup._render_state = {
         "daily": daily,
         "today_net": today_net,
         "today_locked": today_locked,
+        "show_locked_time": bool(cfg.show_locked_time),
         "now_ts": local.now_ts,
         "daily_done_at": daily_done_at,
         "live_session": live_session,
@@ -243,7 +335,10 @@ def update_popup_content(
         "remaining_days": daily.remaining_days,
         "att_linked": att_linked,
         "counted_days": counted_days,
+        "attendo_total_h": attendo_total_h,
+        "day_slots": day_slot_meta,
     }
     render_today_card(popup)
     render_period_card(popup)
     render_attendo_card(popup)
+    update_calibration_banner(popup, local, linked)

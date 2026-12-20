@@ -198,6 +198,18 @@ def build_slide_3(win) -> Gtk.Widget:
     win.slide_login_btn.set_halign(Gtk.Align.CENTER)
     win.slide_login_btn.connect("clicked", lambda *_: win.on_open_web_login("both"))
 
+    win.slide_calibration_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+    win.slide_calibration_box.get_style_context().add_class(
+        "xattendo-calibration-banner"
+    )
+    win.slide_calibration_box.set_no_show_all(True)
+    win.slide_calibration_lbl = Gtk.Label(xalign=0)
+    win.slide_calibration_lbl.set_line_wrap(True)
+    win.slide_calibration_lbl.set_max_width_chars(50)
+    win.slide_calibration_lbl.get_style_context().add_class("xattendo-calibration-desc")
+    win.slide_calibration_box.pack_start(win.slide_calibration_lbl, False, False, 0)
+
     wrap.pack_start(pills_row, False, False, 0)
     wrap.pack_start(win.slide_login_btn, False, False, 0)
+    wrap.pack_start(win.slide_calibration_box, False, False, 0)
     return build_slide_shell(win, wrap, bullet_count=3)

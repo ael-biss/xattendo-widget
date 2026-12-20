@@ -41,6 +41,11 @@ class LocalTrackerSnapshot:
     month: WindowTotals
     today_locks: List[LockPeriod] = field(default_factory=list)
     recent_sessions: List[SessionRecord] = field(default_factory=list)
+    calibration_pending: bool = False
+    calibration_ready_to_snapshot: bool = False
+    calibration_dismissed: bool = False
+    today_calibrated: bool = False
+    today_baseline_seconds: float = 0.0
 
 
 @dataclass

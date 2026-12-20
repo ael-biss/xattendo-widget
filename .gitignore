@@ -2,6 +2,7 @@ __pycache__/
 *.py[cod]
 *$py.class
 dist/
+.dev_logs/
 .DS_Store
 .vscode/
 .idea/

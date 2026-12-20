@@ -12,10 +12,12 @@ from typing import Optional, Set
 
 from xattendo_widget.core.calculator import campus_today
 from xattendo_widget.models import LinkedAccountsState, LocalTrackerSnapshot
+from xattendo_widget.services.dev_logger import log_dev_event
 from xattendo_widget.services.idle_monitor import IdleMonitor
 from xattendo_widget.services.update_service import UpdateInfo
 from xattendo_widget.services.x11_topbar import X11TopBarInputMonitor
 from xattendo_widget.ui.idle_overlay import IdleFlashOverlay
+from xattendo_widget.ui.pill.island_animator import PillIslandAnimator
 from xattendo_widget.ui.pill.scheduler import NotificationEvaluator
 
 from xattendo_widget.constants import APP_NAME, DEFAULT_SOUND_PRESET
@@ -81,6 +83,8 @@ def init_pill_state(
     pill._raw_drag_start_y = 0
     pill._raw_win_start_x = 0
     pill._raw_hovered = False
+    pill._manual_sync_pulse = False
+    pill.island_animator = PillIslandAnimator(pill)
 
 
 def build_pill_ui_and_windows(pill) -> None:
@@ -102,10 +106,20 @@ def build_pill_ui_and_windows(pill) -> None:
             Gdk.EventMask.BUTTON_PRESS_MASK
             | Gdk.EventMask.BUTTON_RELEASE_MASK
             | Gdk.EventMask.POINTER_MOTION_MASK
+            | Gdk.EventMask.ENTER_NOTIFY_MASK
+            | Gdk.EventMask.LEAVE_NOTIFY_MASK
         )
         event_box.connect("button-press-event", pill._on_button_press)
         event_box.connect("button-release-event", pill._on_button_release)
         event_box.connect("motion-notify-event", pill._on_motion)
+        event_box.connect(
+            "enter-notify-event",
+            lambda *_: (pill.island_animator.set_hovered(True), False)[1],
+        )
+        event_box.connect(
+            "leave-notify-event",
+            lambda *_: (pill.island_animator.set_hovered(False), False)[1],
+        )
 
     spacing = 6 if pill._top_bar_mode else 8
     pill.pill = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=spacing)
@@ -120,28 +134,44 @@ def build_pill_ui_and_windows(pill) -> None:
     pill.ring_widget.set_valign(Gtk.Align.CENTER)
     pill.pill.pack_start(pill.ring_widget, False, False, 0)
 
+    pill._name_revealer = Gtk.Revealer()
+    pill._name_revealer.set_transition_type(Gtk.RevealerTransitionType.SLIDE_RIGHT)
+    pill._name_revealer.set_transition_duration(220)
+    pill._name_revealer.set_reveal_child(False)
+    pill._name_revealer.set_no_show_all(True)
+    name_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=spacing)
+
     pill.name_lbl = Gtk.Label(
         label=tr(pill.config_service.config.language, "pill_done")
     )
     pill.name_lbl.get_style_context().add_class("xattendo-pill-name")
     pill.name_lbl.set_no_show_all(True)
-    pill.pill.pack_start(pill.name_lbl, False, False, 0)
+    name_box.pack_start(pill.name_lbl, False, False, 0)
 
     pill.sep_lbl = Gtk.Label(label="|")
     pill.sep_lbl.get_style_context().add_class("xattendo-pill-sep")
     pill.sep_lbl.set_no_show_all(True)
-    pill.pill.pack_start(pill.sep_lbl, False, False, 0)
+    name_box.pack_start(pill.sep_lbl, False, False, 0)
+    name_box.show()
+    pill._name_revealer.add(name_box)
+    pill.pill.pack_start(pill._name_revealer, False, False, 0)
 
     pill.time_lbl = Gtk.Label(label="00:00:00")
     pill.time_lbl.set_direction(Gtk.TextDirection.LTR)
     pill.time_lbl.get_style_context().add_class("xattendo-pill-time")
     pill.pill.pack_start(pill.time_lbl, False, False, 0)
 
+    pill._eta_revealer = Gtk.Revealer()
+    pill._eta_revealer.set_transition_type(Gtk.RevealerTransitionType.SLIDE_LEFT)
+    pill._eta_revealer.set_transition_duration(220)
+    pill._eta_revealer.set_reveal_child(False)
+    pill._eta_revealer.set_no_show_all(True)
     pill.eta_lbl = Gtk.Label(label="")
     pill.eta_lbl.set_direction(Gtk.TextDirection.LTR)
     pill.eta_lbl.get_style_context().add_class("xattendo-pill-eta")
     pill.eta_lbl.set_no_show_all(True)
-    pill.pill.pack_start(pill.eta_lbl, False, False, 0)
+    pill._eta_revealer.add(pill.eta_lbl)
+    pill.pill.pack_start(pill._eta_revealer, False, False, 0)
 
     pill.web_login_win = WebLoginWindow(
         config_service=pill.config_service,
@@ -164,8 +194,14 @@ def build_pill_ui_and_windows(pill) -> None:
         on_quit_app=pill.quit_app,
         on_open_web_login=pill.web_login_win.open_login,
         is_child_modal_open=pill.web_login_win.get_visible,
-        on_open_guide=lambda: pill.onboarding_win.open_guide(0),
+        on_open_guide=lambda: pill.onboarding_win.open_guide(
+            0,
+            calibration_pending=bool(
+                pill.local_snapshot and pill.local_snapshot.calibration_pending
+            ),
+        ),
         on_clear_cookies_and_sync=pill.clear_cookies_and_sync,
+        on_request_recalibration=pill.request_recalibration,
         on_preview_idle_overlay=pill._preview_idle_overlay,
         on_test_sound=lambda vol, preset=DEFAULT_SOUND_PRESET: pill.sound_service.play_preview(
             vol, kind=preset
@@ -192,6 +228,7 @@ def build_pill_ui_and_windows(pill) -> None:
         update_service=pill.update_service,
         on_restart_after_update=pill.restart_after_update,
         settings_panel=pill.settings_panel,
+        on_dismiss_calibration=pill.dismiss_calibration_banner,
     )
 
     pill.connect("size-allocate", pill._on_size_allocate)
@@ -199,6 +236,17 @@ def build_pill_ui_and_windows(pill) -> None:
 
 
 def on_pill_config_changed(pill, cfg) -> None:
+    log_dev_event(
+        "config",
+        "config_changed",
+        {
+            "idle_flash_enabled": cfg.idle_flash_enabled,
+            "idle_flash_seconds": cfg.idle_flash_seconds,
+            "idle_overlay_enabled": cfg.idle_overlay_enabled,
+            "sound_enabled": cfg.sound_enabled,
+            "top_bar_mode": cfg.top_bar_mode,
+        },
+    )
     if not cfg.idle_flash_enabled:
         pill._stop_idle_flash()
     elif pill._idle_flashing:
@@ -219,6 +267,7 @@ def on_pill_config_changed(pill, cfg) -> None:
             pill.local_snapshot = pill.session_tracker.poll(
                 closing=False,
                 period_bounds=pill._resolved_period_bounds(),
+                onboarding_completed=cfg.onboarding_completed,
             )
             pill._last_poll_mono = time.monotonic()
         except Exception:
@@ -235,7 +284,18 @@ def update_pill_env_visibility(pill) -> None:
     should_hide = screensaver_active or fullscreen_active
     if should_hide and not pill._hidden_by_env:
         pill._hidden_by_env = True
-        if screensaver_active or not pill.config_service.config.idle_overlay_enabled:
+        log_dev_event(
+            "ui",
+            "pill_hidden_by_env",
+            {
+                "screensaver_active": screensaver_active,
+                "fullscreen_active": fullscreen_active,
+            },
+        )
+        if screensaver_active or not (
+            pill.config_service.config.idle_overlay_enabled
+            or pill.config_service.config.sound_enabled
+        ):
             pill._stop_idle_flash()
         pill._raw_dragging = False
         pill._set_raw_hover(False)
@@ -243,6 +303,14 @@ def update_pill_env_visibility(pill) -> None:
         pill.hide()
     elif not should_hide and pill._hidden_by_env:
         pill._hidden_by_env = False
+        log_dev_event(
+            "ui",
+            "pill_restored_from_env",
+            {
+                "screensaver_active": screensaver_active,
+                "fullscreen_active": fullscreen_active,
+            },
+        )
         pill.show_all()
         nx, ny = pill._clamp_position(pill._pos_x, pill._top_bar_y())
         pill._move_to(nx, ny)

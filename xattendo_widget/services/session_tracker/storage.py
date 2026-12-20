@@ -1,13 +1,35 @@
 """JSON ledger and legacy SQLite lock-history persistence."""
 
+import fcntl
 import json
 import os
 from pathlib import Path
 import sqlite3
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple, TypeVar
 
 from xattendo_widget.constants import LEGACY_ARCHIVE_DB, SHARED_HISTORY_DB
 from xattendo_widget.services.session_tracker.math import compute_session_stats
+
+_T = TypeVar("_T")
+
+
+def _update_ledger_locked(
+    ledger_path: Path,
+    lock_path: Path,
+    mutator: Callable[[Dict[str, Any]], Tuple[bool, _T]],
+) -> _T:
+    """Acquire exclusive file lock, read ledger, run mutator(ledger) -> (save, result), and save atomically."""
+    ledger_path.parent.mkdir(parents=True, exist_ok=True)
+    with open(lock_path, "w", encoding="utf-8") as lock_fh:
+        fcntl.flock(lock_fh, fcntl.LOCK_EX)
+        try:
+            ledger = _read_ledger_file(ledger_path)
+            should_save, result = mutator(ledger)
+            if should_save:
+                _save_ledger_atomic(ledger_path, ledger)
+            return result
+        finally:
+            fcntl.flock(lock_fh, fcntl.LOCK_UN)
 
 
 def _read_ledger_file(path: Path) -> Dict[str, Any]:
@@ -30,6 +52,26 @@ def _save_ledger_atomic(path: Path, data: Dict[str, Any]) -> None:
         stream.flush()
         os.fsync(stream.fileno())
     os.replace(tmp, path)
+
+
+def _merge_live_estimate_readonly(
+    ledger: Dict[str, Any],
+    le_data: Dict[str, Any],
+    current_key: Optional[str],
+) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+    """Return read-only merged (sessions, baselines) combining ledger with live_estimate."""
+    merged_sessions = dict(ledger.get("sessions", {}))
+    baselines = dict(ledger.get("baselines", {}))
+    for k, v in le_data.get("sessions", {}).items():
+        if k not in merged_sessions:
+            merged_sessions[k] = v
+        elif k != current_key and float(v.get("last_seen", 0.0)) > float(
+            merged_sessions[k].get("last_seen", 0.0)
+        ):
+            merged_sessions[k] = v
+    for k, v in le_data.get("baselines", {}).items():
+        baselines.setdefault(k, v)
+    return (merged_sessions, baselines)
 
 
 def _finalize_session(rec: Dict[str, Any], end_ts: float) -> None:

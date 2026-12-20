@@ -105,6 +105,14 @@ def build_display_section(panel) -> Gtk.Widget:
     eta_row.pack_end(panel.show_pill_eta_switch, False, False, 0)
     box.pack_start(eta_row, False, False, 0)
 
+    locked_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+    panel.show_locked_time_lbl = Gtk.Label(xalign=0)
+    panel.show_locked_time_lbl.get_style_context().add_class("xattendo-field-label")
+    panel.show_locked_time_switch = Gtk.Switch()
+    locked_row.pack_start(panel.show_locked_time_lbl, True, True, 0)
+    locked_row.pack_end(panel.show_locked_time_switch, False, False, 0)
+    box.pack_start(locked_row, False, False, 0)
+
     notif_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
     panel.notif_lbl = Gtk.Label(xalign=0)
     panel.notif_lbl.get_style_context().add_class("xattendo-field-label")

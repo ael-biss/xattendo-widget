@@ -1,21 +1,30 @@
-"""Popup hover cards and settings progressive disclosure rows."""
+"""Dynamic Island hover cards and settings progressive disclosure rows."""
 
-HOVER_AND_DISCLOSURE_CSS = b"""/* Popup Hover Cards */
+HOVER_AND_DISCLOSURE_CSS = b"""/* Dynamic Island Hover Cards */
 .xattendo-hover-card {
-    background-color: #121B2D;
-    border: 1px solid #223049;
-    border-radius: 14px;
+    background-color: #111318;
+    background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.038) 0%, rgba(255, 255, 255, 0.0) 40%);
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    border-radius: 18px;
     padding: 13px 15px;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07);
+    transition: background-color 180ms ease,
+                border-color 180ms ease,
+                box-shadow 180ms ease;
 }
 
 .xattendo-hover-card.hovered {
-    background-color: #152136;
-    border-color: #2E4668;
+    background-color: #171A21;
+    border-color: rgba(56, 189, 248, 0.38);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12),
+                0 6px 16px rgba(0, 0, 0, 0.36);
 }
 
 .xattendo-hover-card.peek {
-    background-color: #152136;
-    border-color: #3A7CB8;
+    background-color: #161A22;
+    border-color: rgba(56, 189, 248, 0.48);
+    box-shadow: inset 0 1px 0 rgba(56, 189, 248, 0.20),
+                0 0 14px rgba(56, 189, 248, 0.14);
 }
 
 .xattendo-card-bottom-row {
@@ -25,64 +34,64 @@ HOVER_AND_DISCLOSURE_CSS = b"""/* Popup Hover Cards */
 .xattendo-card-primary-val {
     font-size: 14.5px;
     font-weight: 400;
-    color: #E8EEF8;
+    color: #F5F5F7;
 }
 
 .xattendo-card-meta {
     font-size: 11.5px;
     font-weight: 600;
-    color: #C9D6EA;
+    color: #D4D4D8;
 }
 
 .xattendo-card-meta.accent {
-    color: #4FB3FF;
+    color: #38BDF8;
 }
 
 .xattendo-card-meta.done {
-    color: #ACF0C9;
+    color: #30D158;
 }
 
 .xattendo-live-status {
     font-family: "JetBrains Mono", "Ubuntu Mono", "DejaVu Sans Mono", monospace;
     font-size: 11.5px;
     font-weight: 700;
-    color: #4ADE80;
+    color: #30D158;
 }
 
 .xattendo-live-status.locked {
-    color: #FBD876;
+    color: #FFD60A;
 }
 
 .xattendo-live-status.idle {
-    color: #9AA9C0;
+    color: #8E8E93;
 }
 
 .xattendo-hover-badge-green {
-    background-color: #10301F;
-    border: 1px solid #255A3E;
-    color: #4ADE80;
-    border-radius: 7px;
-    padding: 2px 9px;
+    background-color: rgba(48, 209, 88, 0.14);
+    border: 1px solid rgba(48, 209, 88, 0.38);
+    color: #30D158;
+    border-radius: 999px;
+    padding: 2px 10px;
     font-size: 11px;
     font-weight: 700;
 }
 
 .xattendo-hover-badge-blue {
-    background-color: #102438;
-    border: 1px solid #1E4468;
-    color: #4FB3FF;
-    border-radius: 7px;
-    padding: 2px 9px;
+    background-color: rgba(56, 189, 248, 0.14);
+    border: 1px solid rgba(56, 189, 248, 0.38);
+    color: #38BDF8;
+    border-radius: 999px;
+    padding: 2px 10px;
     font-size: 11px;
     font-weight: 700;
 }
 
 .xattendo-hover-badge-amber {
-    background-color: #241D0B;
-    border: 1px solid #6B531A;
-    color: #FBD876;
-    border-radius: 7px;
-    padding: 2px 9px;
+    background-color: rgba(255, 214, 10, 0.14);
+    border: 1px solid rgba(255, 214, 10, 0.40);
+    color: #FFD60A;
+    border-radius: 999px;
+    padding: 2px 10px;
     font-size: 11px;
     font-weight: 700;
 }
@@ -90,46 +99,47 @@ HOVER_AND_DISCLOSURE_CSS = b"""/* Popup Hover Cards */
 /* Settings Progressive Disclosure Rows & Controls */
 .xattendo-disclosure-btn {
     background-image: none;
-    background-color: #0B1220;
-    border: 1px solid #1E2A40;
-    border-radius: 9px;
+    background-color: #090A0D;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 12px;
     padding: 7px 11px;
     box-shadow: none;
+    transition: background-color 180ms ease, border-color 180ms ease;
 }
 
 .xattendo-disclosure-btn:hover {
-    background-color: #0F1A2E;
-    border-color: #2A4365;
+    background-color: #13151B;
+    border-color: rgba(255, 255, 255, 0.16);
 }
 
 .xattendo-disclosure-btn.expanded {
-    background-color: #102438;
-    border-color: #2A6FA3;
+    background-color: rgba(56, 189, 248, 0.10);
+    border-color: rgba(56, 189, 248, 0.42);
 }
 
 .xattendo-disclosure-title {
     font-size: 12px;
     font-weight: 600;
-    color: #E8EEF8;
+    color: #F5F5F7;
 }
 
 .xattendo-disclosure-btn.expanded .xattendo-disclosure-title {
-    color: #4FB3FF;
+    color: #38BDF8;
 }
 
 .xattendo-disclosure-summary {
     font-size: 11px;
-    color: #9AA9C0;
+    color: #8E8E93;
 }
 
 .xattendo-disclosure-chevron {
     font-size: 13px;
     font-weight: 700;
-    color: #9AA9C0;
+    color: #8E8E93;
 }
 
 .xattendo-disclosure-btn.expanded .xattendo-disclosure-chevron {
-    color: #4FB3FF;
+    color: #38BDF8;
 }
 
 .xattendo-color-circle {
@@ -141,25 +151,27 @@ HOVER_AND_DISCLOSURE_CSS = b"""/* Popup Hover Cards */
     min-height: 24px;
     min-width: 24px;
     box-shadow: none;
+    transition: border-color 160ms ease;
 }
 
 .xattendo-color-circle:hover {
-    border-color: #9AA9C0;
+    border-color: #8E8E93;
 }
 
 .xattendo-color-circle.active {
-    border-color: #E8EEF8;
+    border-color: #F5F5F7;
 }
 
 .xattendo-badge-on {
     font-size: 11px;
     font-weight: 700;
-    color: #4ADE80;
+    color: #30D158;
 }
 
 .xattendo-settings-footer {
-    background-color: #0E1626;
-    border-top: 1px solid #1C293D;
-    padding: 9px 14px;
+    background-color: #08090C;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 0px 0px 25px 25px;
+    padding: 10px 14px;
 }
 """

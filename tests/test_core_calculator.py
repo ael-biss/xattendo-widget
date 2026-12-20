@@ -43,52 +43,81 @@ class TestCoreCalculator(unittest.TestCase):
 
     def test_compute_effective_today_metrics(self):
         local, linked = build_simulated_local_and_linked("active")
-        # Simulate morning hours: Intra has 7.28h gross, local tracker only saw 4.51h gross, 1.03h locked
+        # Both Intra gross (7.28h) AND Attendo live estimate (7.25h, gross including locks!)
+        # must NEVER inflate today's net with locked time.
         linked.intra_today_seconds = 7.28 * 3600.0
+        linked.attendo_live_seconds = 7.25 * 3600.0
+        # Attendo official recorded `todayHours` (2.0h net from closed sessions) + live session (0.5h net)
+        linked.attendo_recorded_today_seconds = 2.0 * 3600.0
+        local.current_session = type(local.current_session)(
+            host=local.current_session.host,
+            session_id=local.current_session.session_id,
+            start_ts=local.current_session.start_ts,
+            end_ts=local.current_session.end_ts,
+            live=True,
+            locked_now=False,
+            gross_sec=1.5 * 3600.0,
+            locked_sec=1.0 * 3600.0,
+            net_sec=0.5 * 3600.0,
+            lock_count=1,
+            intervals=[],
+        )
         local.today = type(local.today)(
-            net_seconds=3.48 * 3600.0,
-            locked_seconds=1.03 * 3600.0,
-            gross_seconds=4.51 * 3600.0,
+            net_seconds=0.5 * 3600.0,
+            locked_seconds=1.0 * 3600.0,
+            gross_seconds=1.5 * 3600.0,
             sessions=1,
         )
         net, gross, locked = compute_effective_today_metrics(
             local, linked, now_ts=linked.fetched_at
         )
-        self.assertAlmostEqual(gross / 3600.0, 7.28, places=2)
-        self.assertAlmostEqual(locked / 3600.0, 1.03, places=2)
-        self.assertAlmostEqual(net / 3600.0, 6.25, places=2)
+        self.assertAlmostEqual(net / 3600.0, 2.5, places=2)
+        self.assertAlmostEqual(locked / 3600.0, 1.0, places=2)
+        self.assertAlmostEqual(gross / 3600.0, 3.5, places=2)
 
-        # Active ticking (+30s advances net & gross by 30s)
-        net2, gross2, locked2 = compute_effective_today_metrics(
-            local, linked, now_ts=linked.fetched_at + 30.0
-        )
-        self.assertAlmostEqual(net2 - net, 30.0, places=2)
-        self.assertAlmostEqual(gross2 - gross, 30.0, places=2)
-        self.assertAlmostEqual(locked2, locked, places=2)
-
-        # Locked ticking (+30s to both gross and locked -> net stays paused)
+        # Locked ticking: even when attendo_live_seconds ticks up by +300s while locked,
+        # net stays completely paused because cur.net_sec did not increase
+        linked.attendo_live_seconds = 7.25 * 3600.0 + 300.0
         local.today = type(local.today)(
-            net_seconds=3.48 * 3600.0,
-            locked_seconds=1.03 * 3600.0 + 30.0,
-            gross_seconds=4.51 * 3600.0 + 30.0,
+            net_seconds=0.5 * 3600.0,
+            locked_seconds=1.0 * 3600.0 + 300.0,
+            gross_seconds=1.5 * 3600.0 + 300.0,
             sessions=1,
         )
-        net3, _g3, locked3 = compute_effective_today_metrics(
-            local, linked, now_ts=linked.fetched_at + 30.0
+        net_locked, _g_locked, locked_after = compute_effective_today_metrics(
+            local, linked, now_ts=linked.fetched_at + 300.0
         )
-        self.assertAlmostEqual(net3, net, places=2)
-        self.assertAlmostEqual(locked3 - locked, 30.0, places=2)
+        self.assertAlmostEqual(net_locked, net, places=2)
+        self.assertAlmostEqual(locked_after - locked, 300.0, places=2)
 
-        # Attendo-only fallback when Intra is unlinked
-        linked.intra_linked = False
-        linked.intra_today_seconds = None
-        linked.attendo_recorded_today_seconds = 6 * 3600.0
-        linked.attendo_live_seconds = None
-        net_att, gross_att, _l_att = compute_effective_today_metrics(
+        # Calibrated today uses baseline + local unlocked time exclusively
+        local.today_calibrated = True
+        local.today = type(local.today)(
+            net_seconds=4.25 * 3600.0,
+            locked_seconds=0.25 * 3600.0,
+            gross_seconds=4.50 * 3600.0,
+            sessions=1,
+        )
+        net_cal, gross_cal, locked_cal = compute_effective_today_metrics(
+            local, linked, now_ts=linked.fetched_at + 120.0
+        )
+        self.assertAlmostEqual(net_cal, 4.25 * 3600.0, places=2)
+        self.assertAlmostEqual(gross_cal, 4.50 * 3600.0, places=2)
+        self.assertAlmostEqual(locked_cal, 0.25 * 3600.0, places=2)
+        local.today_calibrated = False
+
+        # When local ledger has all sessions (e.g. 6.5h net > recorded 2.0h + cur 0.5h), local_net wins
+        local.today = type(local.today)(
+            net_seconds=6.5 * 3600.0,
+            locked_seconds=1.0 * 3600.0,
+            gross_seconds=7.5 * 3600.0,
+            sessions=3,
+        )
+        net_loc, gross_loc, _l_loc = compute_effective_today_metrics(
             local, linked, now_ts=linked.fetched_at
         )
-        self.assertEqual(net_att, 6 * 3600.0)
-        self.assertGreaterEqual(gross_att, net_att + locked3)
+        self.assertAlmostEqual(net_loc, 6.5 * 3600.0, places=2)
+        self.assertGreaterEqual(gross_loc, net_loc + 1.0 * 3600.0)
 
         # Unlinked fallback uses local tracker directly
         net_u, gross_u, locked_u = compute_effective_today_metrics(local, None)

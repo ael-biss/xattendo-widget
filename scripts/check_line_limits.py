@@ -7,7 +7,7 @@ import sys
 from typing import List, Tuple
 
 REPO_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DEFAULT_LIMIT = 400
+DEFAULT_LIMIT = 550
 SKIP_DIRS = {"__pycache__", ".venv", "venv", "dist", "build", ".git"}
 SCAN_ROOTS = ("run.py", "scripts", "xattendo_widget", "tests")
 

@@ -191,6 +191,13 @@ class IdleFlashOverlay(Gtk.Window):
                 except Exception:
                     pass
             self._apply_click_through()
+        elif self._phase_on:
+            gdk_win = self.get_window()
+            if gdk_win is not None:
+                try:
+                    gdk_win.raise_()
+                except Exception:
+                    pass
         self.queue_draw()
 
     def hide_flash(self) -> None:

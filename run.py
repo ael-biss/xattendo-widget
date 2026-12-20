@@ -13,6 +13,7 @@ from gi.repository import Gtk
 from xattendo_widget.services.account_linker import AccountLinker
 from xattendo_widget.services.config_service import ConfigService
 from xattendo_widget.services.desktop_entry import ensure_desktop_entry
+from xattendo_widget.services.dev_logger import configure_dev_logger, log_dev_event
 from xattendo_widget.services.session_tracker import SessionTracker
 from xattendo_widget.services.system_service import SystemService
 from xattendo_widget.services.update_service import UpdateService
@@ -30,12 +31,30 @@ def parse_args() -> argparse.Namespace:
         default=None,
         help="Run a live visual simulation for active, locked, period done (green), unlinked, update, or pre-lock idle flash state",
     )
+    dev_grp = parser.add_mutually_exclusive_group()
+    dev_grp.add_argument(
+        "--dev-log",
+        dest="dev_log",
+        action="store_true",
+        default=None,
+        help="Force-enable dev JSONL event logging (source runs only)",
+    )
+    dev_grp.add_argument(
+        "--no-dev-log",
+        dest="dev_log",
+        action="store_false",
+        help="Disable dev JSONL event logging",
+    )
     return parser.parse_args()
 
 
 class AppController:
-    def __init__(self, simulate: Optional[str] = None) -> None:
+    def __init__(
+        self, simulate: Optional[str] = None, dev_log: Optional[bool] = None
+    ) -> None:
         self.simulate = simulate
+        configure_dev_logger(cli_flag=dev_log)
+        log_dev_event("app", "start", {"simulate": simulate})
         if not self.simulate:
             ensure_desktop_entry()
         self.config_service = ConfigService()
@@ -87,10 +106,11 @@ def main() -> None:
     args = parse_args()
     signal.signal(signal.SIGINT, signal.SIG_DFL)
     install_css()
-    controller = AppController(simulate=args.simulate)
+    controller = AppController(simulate=args.simulate, dev_log=args.dev_log)
     try:
         Gtk.main()
     finally:
+        log_dev_event("app", "stop", {"simulate": args.simulate})
         if controller.pill is not None:
             controller.pill.cleanup()
 

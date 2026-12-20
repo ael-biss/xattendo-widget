@@ -160,6 +160,7 @@ def _parse_display_fields(data: dict) -> dict:
         "top_bar_x": tbx if isinstance(tbx, int) else None,
         "position_locked": bool(data.get("positionLocked", False)),
         "show_pill_eta": bool(data.get("showPillEta", True)),
+        "show_locked_time": bool(data.get("showLockedTime", True)),
         "onboarding_completed": bool(data.get("onboardingCompleted", False)),
         "language": normalize_lang(data.get("language", "en")),
     }
@@ -321,6 +322,7 @@ class UserConfig:
     top_bar_x: Optional[int] = None
     position_locked: bool = False
     show_pill_eta: bool = True
+    show_locked_time: bool = True
     idle_flash_enabled: bool = False
     idle_flash_seconds: int = DEFAULT_IDLE_FLASH_SECONDS
     idle_overlay_enabled: bool = True
@@ -372,6 +374,7 @@ class UserConfig:
             "topBarX": self.top_bar_x,
             "positionLocked": self.position_locked,
             "showPillEta": self.show_pill_eta,
+            "showLockedTime": self.show_locked_time,
             "idleFlashEnabled": self.idle_flash_enabled,
             "idleFlashSeconds": self.idle_flash_seconds,
             "idleOverlayEnabled": self.idle_overlay_enabled,

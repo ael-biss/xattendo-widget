@@ -10,8 +10,10 @@ and pointer motion reliably without GNOME extensions or extra packages.
 import ctypes
 import ctypes.util
 import os
+import time
 from typing import Callable, Optional, Tuple
 
+from xattendo_widget.services.dev_logger import log_dev_event
 from xattendo_widget.services.x11_bindings import (
     BUTTON1_MASK,
     BUTTON2_MASK,
@@ -35,6 +37,7 @@ from xattendo_widget.services.x11_bindings import (
     _ignore_x11_error,
     _load_x11_libs,
     is_x11_session,
+    query_fullscreen_active,
     set_xi_mask,
 )
 
@@ -49,6 +52,10 @@ except (ImportError, ValueError):
     GLib = None
 
 
+MIN_MOTION_ACTIVITY_PX = 4
+_SCREENSAVER_RECONCILE_INTERVAL_SEC = 5.0
+
+
 class X11TopBarInputMonitor:
     """Watches global XInput2 pointer events and fullscreen/lock state on X11."""
 
@@ -59,12 +66,16 @@ class X11TopBarInputMonitor:
         on_motion: Callable[[int, int, int], None],
         on_screensaver_changed: Optional[Callable[[bool], None]] = None,
         on_activity: Optional[Callable[[], None]] = None,
+        activity_only: bool = False,
+        on_disconnected: Optional[Callable[[], None]] = None,
     ) -> None:
         self._on_button_press = on_button_press
         self._on_button_release = on_button_release
         self._on_motion = on_motion
         self._on_screensaver_changed = on_screensaver_changed
         self._on_activity = on_activity
+        self._activity_only = bool(activity_only)
+        self._on_disconnected = on_disconnected
 
         self._libx11: Optional[ctypes.CDLL] = None
         self._libxi: Optional[ctypes.CDLL] = None
@@ -80,6 +91,8 @@ class X11TopBarInputMonitor:
         self._dbus: Optional[object] = None
         self._dbus_sub_id: Optional[int] = None
         self._screensaver_active: bool = False
+        self._last_ss_reconcile_mono: float = 0.0
+        self._last_activity_pointer: Optional[Tuple[int, int]] = None
 
     @property
     def active(self) -> bool:
@@ -191,116 +204,94 @@ class X11TopBarInputMonitor:
         try:
             is_active = bool(params.unpack()[0])
             self._screensaver_active = is_active
+            log_dev_event("lock", "dbus_screensaver_changed", {"active": is_active})
             if self._on_screensaver_changed:
                 self._on_screensaver_changed(is_active)
         except Exception:
             pass
 
+    def reconcile_screensaver_active(
+        self, force_clear_if_unlocked: bool = False
+    ) -> bool:
+        """Verify org.gnome.ScreenSaver GetActive when stuck True; returns current state."""
+        if not self._screensaver_active:
+            return False
+        now_mono = time.monotonic()
+        if (
+            not force_clear_if_unlocked
+            and (now_mono - self._last_ss_reconcile_mono)
+            < _SCREENSAVER_RECONCILE_INTERVAL_SEC
+        ):
+            return self._screensaver_active
+        self._last_ss_reconcile_mono = now_mono
+        if self._dbus is not None and Gio is not None and GLib is not None:
+            try:
+                res = self._dbus.call_sync(
+                    "org.gnome.ScreenSaver",
+                    "/org/gnome/ScreenSaver",
+                    "org.gnome.ScreenSaver",
+                    "GetActive",
+                    None,
+                    GLib.VariantType("(b)"),
+                    Gio.DBusCallFlags.NONE,
+                    250,
+                    None,
+                )
+                actual = bool(res.unpack()[0])
+                if actual != self._screensaver_active:
+                    self._screensaver_active = actual
+                    log_dev_event(
+                        "lock", "screensaver_reconciled", {"active": actual, "via": "dbus"}
+                    )
+                    if self._on_screensaver_changed:
+                        self._on_screensaver_changed(actual)
+                return self._screensaver_active
+            except Exception:
+                pass
+        if force_clear_if_unlocked:
+            self._screensaver_active = False
+            log_dev_event(
+                "lock", "screensaver_reconciled", {"active": False, "via": "user_activity"}
+            )
+            if self._on_screensaver_changed:
+                self._on_screensaver_changed(False)
+        return self._screensaver_active
+
     def query_pointer(self) -> Optional[Tuple[int, int, int]]:
         """Return current root-window pointer position and button/modifier mask (x_px, y_px, mask)."""
         if not self._dpy or not self._libx11:
             return None
-        root_ret = ctypes.c_ulong(0)
-        child_ret = ctypes.c_ulong(0)
-        rx = ctypes.c_int(0)
-        ry = ctypes.c_int(0)
-        wx = ctypes.c_int(0)
-        wy = ctypes.c_int(0)
+        root_ret, child_ret = ctypes.c_ulong(0), ctypes.c_ulong(0)
+        rx, ry, wx, wy = ctypes.c_int(0), ctypes.c_int(0), ctypes.c_int(0), ctypes.c_int(0)
         mask = ctypes.c_uint(0)
         ok = self._libx11.XQueryPointer(
-            self._dpy,
-            self._root,
-            ctypes.byref(root_ret),
-            ctypes.byref(child_ret),
-            ctypes.byref(rx),
-            ctypes.byref(ry),
-            ctypes.byref(wx),
-            ctypes.byref(wy),
+            self._dpy, self._root, ctypes.byref(root_ret), ctypes.byref(child_ret),
+            ctypes.byref(rx), ctypes.byref(ry), ctypes.byref(wx), ctypes.byref(wy),
             ctypes.byref(mask),
         )
-        if not ok:
-            return None
-        return (rx.value, ry.value, mask.value)
+        return (rx.value, ry.value, mask.value) if ok else None
 
     def is_fullscreen_active(self) -> bool:
         """Return True if the currently focused X11 window has _NET_WM_STATE_FULLSCREEN."""
         if not self._dpy or not self._libx11 or not self._atom_active_win:
             return False
-
-        libx11 = self._libx11
-        dpy = self._dpy
-        actual_type = ctypes.c_ulong(0)
-        actual_format = ctypes.c_int(0)
-        nitems = ctypes.c_ulong(0)
-        bytes_after = ctypes.c_ulong(0)
-        prop = ctypes.c_void_p(0)
-
-        prev_handler = libx11.XSetErrorHandler(
-            ctypes.cast(_IGNORE_ERROR_CB, ctypes.c_void_p)
+        return query_fullscreen_active(
+            self._libx11,
+            self._dpy,
+            self._root,
+            self._atom_active_win,
+            self._atom_wm_state,
+            self._atom_fullscreen,
         )
-        try:
-            status = libx11.XGetWindowProperty(
-                dpy,
-                self._root,
-                self._atom_active_win,
-                0,
-                1,
-                0,
-                XA_WINDOW,
-                ctypes.byref(actual_type),
-                ctypes.byref(actual_format),
-                ctypes.byref(nitems),
-                ctypes.byref(bytes_after),
-                ctypes.byref(prop),
-            )
-            if status != X_SUCCESS or not prop.value or nitems.value < 1:
-                if prop.value:
-                    libx11.XFree(prop)
-                return False
-
-            active_win = ctypes.cast(prop, ctypes.POINTER(ctypes.c_ulong))[0]
-            libx11.XFree(prop)
-            prop = ctypes.c_void_p(0)
-
-            if not active_win:
-                return False
-
-            status = libx11.XGetWindowProperty(
-                dpy,
-                active_win,
-                self._atom_wm_state,
-                0,
-                64,
-                0,
-                XA_ATOM,
-                ctypes.byref(actual_type),
-                ctypes.byref(actual_format),
-                ctypes.byref(nitems),
-                ctypes.byref(bytes_after),
-                ctypes.byref(prop),
-            )
-            libx11.XSync(dpy, 0)
-            if status != X_SUCCESS or not prop.value or actual_format.value != 32:
-                if prop.value:
-                    libx11.XFree(prop)
-                return False
-
-            atoms = ctypes.cast(prop, ctypes.POINTER(ctypes.c_ulong))
-            is_fs = any(atoms[i] == self._atom_fullscreen for i in range(nitems.value))
-            libx11.XFree(prop)
-            return is_fs
-        except Exception:
-            if prop.value:
-                libx11.XFree(prop)
-            return False
-        finally:
-            libx11.XSetErrorHandler(prev_handler)
 
     def _on_x11_io(self, _source, condition) -> bool:
         if not self._dpy or not self._libx11:
             return False
         if GLib is not None and (condition & (GLib.IO_HUP | GLib.IO_ERR)):
+            log_dev_event("idle", "x11_io_disconnected", {"condition": int(condition)})
             self.stop()
+            if self._on_disconnected is not None:
+                self._on_disconnected()
             return False
 
         libx11 = self._libx11
@@ -323,7 +314,6 @@ class X11TopBarInputMonitor:
                 continue
 
             if evtype == XI_RAW_MOTION:
-                had_activity = True
                 pending_motion = True
                 continue
 
@@ -331,6 +321,8 @@ class X11TopBarInputMonitor:
                 continue
 
             had_activity = True
+            if self._activity_only:
+                continue
 
             if not libx11.XGetEventData(dpy, ctypes.byref(event.xcookie)):
                 continue
@@ -347,6 +339,7 @@ class X11TopBarInputMonitor:
             if pos is None:
                 continue
             rx, ry, mask = pos
+            self._last_activity_pointer = (rx, ry)
             if pending_motion:
                 pending_motion = False
                 self._on_motion(rx, ry, mask)
@@ -363,7 +356,17 @@ class X11TopBarInputMonitor:
         if pending_motion and self._dpy is not None:
             pos = self.query_pointer()
             if pos is not None:
-                self._on_motion(pos[0], pos[1], pos[2])
+                rx, ry, mask = pos
+                if not self._activity_only:
+                    self._on_motion(rx, ry, mask)
+                if self._last_activity_pointer is None:
+                    self._last_activity_pointer = (rx, ry)
+                    had_activity = True
+                else:
+                    lx, ly = self._last_activity_pointer
+                    if (abs(rx - lx) + abs(ry - ly)) >= MIN_MOTION_ACTIVITY_PX:
+                        self._last_activity_pointer = (rx, ry)
+                        had_activity = True
 
         if had_activity and self._on_activity is not None and self._dpy is not None:
             self._on_activity()

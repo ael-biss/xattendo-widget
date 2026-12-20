@@ -30,22 +30,23 @@ def build_popup_chrome(popup) -> None:
     header.pack_start(badge_42, False, False, 0)
 
     title_col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
-    title_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
     popup.title_lbl = Gtk.Label(xalign=0)
     popup.title_lbl.get_style_context().add_class("xattendo-title")
-    popup.version_lbl = Gtk.Label(label=f"v{__version__}")
-    popup.version_lbl.set_direction(Gtk.TextDirection.LTR)
-    popup.version_lbl.set_valign(Gtk.Align.CENTER)
-    popup.version_lbl.get_style_context().add_class("xattendo-version-tag")
-    title_row.pack_start(popup.title_lbl, False, False, 0)
-    title_row.pack_start(popup.version_lbl, False, False, 0)
 
     popup.sub_lbl = Gtk.Label(label="—", xalign=0)
     popup.sub_lbl.set_direction(Gtk.TextDirection.LTR)
     popup.sub_lbl.get_style_context().add_class("xattendo-subtitle")
-    title_col.pack_start(title_row, False, False, 0)
+    title_col.pack_start(popup.title_lbl, False, False, 0)
     title_col.pack_start(popup.sub_lbl, False, False, 0)
     header.pack_start(title_col, True, True, 0)
+
+    popup.settings_icon = HeaderIcon("settings", size=15)
+    popup.settings_icon_btn = Gtk.Button()
+    popup.settings_icon_btn.add(popup.settings_icon)
+    popup.settings_icon_btn.get_style_context().add_class("xattendo-header-icon-btn")
+    popup.settings_icon_btn.set_valign(Gtk.Align.CENTER)
+    popup.settings_icon_btn.connect("clicked", popup._on_settings_clicked)
+    header.pack_end(popup.settings_icon_btn, False, False, 0)
 
     popup.refresh_icon = HeaderIcon("refresh", size=15)
     popup.refresh_icon_btn = Gtk.Button()
@@ -74,7 +75,9 @@ def build_popup_chrome(popup) -> None:
 
     # 2. Content Stack: 'overview' | 'settings' | 'update'
     popup.stack = Gtk.Stack()
-    popup.stack.set_transition_type(Gtk.StackTransitionType.NONE)
+    popup.stack.set_transition_type(Gtk.StackTransitionType.CROSSFADE)
+    popup.stack.set_transition_duration(190)
+    popup.stack.set_interpolate_size(True)
     popup.stack.set_hhomogeneous(False)
     popup.stack.set_vhomogeneous(False)
 
@@ -82,7 +85,7 @@ def build_popup_chrome(popup) -> None:
     overview_wrap.set_margin_start(15)
     overview_wrap.set_margin_end(15)
     overview_wrap.set_margin_top(11)
-    overview_wrap.set_margin_bottom(12)
+    overview_wrap.set_margin_bottom(15)
     overview_wrap.pack_start(build_overview_page(popup), True, True, 0)
     popup.stack.add_named(overview_wrap, "overview")
 
@@ -114,23 +117,6 @@ def build_popup_chrome(popup) -> None:
 
     popup.card.pack_start(popup.stack, True, True, 0)
 
-    # 3. Bottom Tab Navigation Bar: Overview | Settings
-    nav = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
-    nav.set_homogeneous(True)
-    nav.get_style_context().add_class("xattendo-bottom-nav")
-
-    popup.nav_overview_btn = Gtk.Button()
-    popup.nav_overview_btn.get_style_context().add_class("xattendo-nav-btn")
-    popup.nav_overview_btn.connect("clicked", lambda *_: popup._switch_page("overview"))
-
-    popup.nav_settings_btn = Gtk.Button()
-    popup.nav_settings_btn.get_style_context().add_class("xattendo-nav-btn")
-    popup.nav_settings_btn.connect("clicked", popup._on_settings_clicked)
-
-    nav.pack_start(popup.nav_overview_btn, True, True, 0)
-    nav.pack_start(popup.nav_settings_btn, True, True, 0)
-    popup.card.pack_end(nav, False, False, 0)
-
 
 def build_overview_page(popup) -> Gtk.Widget:
     page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
@@ -147,6 +133,36 @@ def build_overview_page(popup) -> Gtk.Widget:
     popup.update_banner_box.pack_start(popup.update_banner_lbl, True, True, 0)
     popup.update_banner_box.pack_end(popup.update_banner_btn, False, False, 0)
     page.pack_start(popup.update_banner_box, False, False, 0)
+
+    # Optional Calibration Banner (first-install mid-day or manual re-calibration)
+    popup.calibration_banner_box = Gtk.Box(
+        orientation=Gtk.Orientation.VERTICAL, spacing=6
+    )
+    popup.calibration_banner_box.get_style_context().add_class(
+        "xattendo-calibration-banner"
+    )
+    popup.calibration_banner_box.set_no_show_all(True)
+    cal_hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+    popup.calibration_title_lbl = Gtk.Label(xalign=0)
+    popup.calibration_title_lbl.get_style_context().add_class(
+        "xattendo-calibration-title"
+    )
+    popup.calibration_action_btn = Gtk.Button()
+    popup.calibration_action_btn.get_style_context().add_class("xattendo-btn")
+    popup.calibration_action_btn.connect(
+        "clicked", lambda *_: popup._on_calibration_banner_action()
+    )
+    cal_hdr.pack_start(popup.calibration_title_lbl, True, True, 0)
+    cal_hdr.pack_end(popup.calibration_action_btn, False, False, 0)
+    popup.calibration_desc_lbl = Gtk.Label(xalign=0)
+    popup.calibration_desc_lbl.set_line_wrap(True)
+    popup.calibration_desc_lbl.set_max_width_chars(38)
+    popup.calibration_desc_lbl.get_style_context().add_class(
+        "xattendo-calibration-desc"
+    )
+    popup.calibration_banner_box.pack_start(cal_hdr, False, False, 0)
+    popup.calibration_banner_box.pack_start(popup.calibration_desc_lbl, False, False, 0)
+    page.pack_start(popup.calibration_banner_box, False, False, 0)
 
     # Current Day Strip: ● Saturday, Nov 28   [Day 4 of 7]
     today_strip = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=7)

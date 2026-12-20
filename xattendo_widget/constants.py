@@ -78,6 +78,7 @@ DONE_ICON_PATH = os.path.join(ASSETS_DIR, "xattendo_done.svg")
 ALERT_ICON_PATH = os.path.join(ASSETS_DIR, "xattendo_alert.svg")
 PIN_ICON_PATH = os.path.join(ASSETS_DIR, "pin_icon.svg")
 RELOAD_ICON_PATH = os.path.join(ASSETS_DIR, "reload_icon.svg")
+SETTINGS_ICON_PATH = os.path.join(ASSETS_DIR, "settings-general.svg")
 AUTHOR_AVATAR_PATH = os.path.join(ASSETS_DIR, "author_avatar.png")
 
 AUTHOR_NAME = "Abderrahman"

@@ -31,31 +31,34 @@ def _firefox_profiles() -> List[Path]:
     )
     profiles: List[Path] = []
     for root in roots:
-        ini = root / "profiles.ini"
-        if ini.is_file():
-            cfg = configparser.ConfigParser()
-            try:
-                cfg.read(ini)
-                sections = sorted(
-                    (s for s in cfg.sections() if s.startswith("Profile")),
-                    key=lambda s: cfg.getboolean(s, "Default", fallback=False),
-                    reverse=True,
-                )
-                for sec in sections:
-                    val = cfg.get(sec, "Path", fallback="")
-                    if not val:
-                        continue
-                    path = Path(val).expanduser()
-                    if cfg.getboolean(sec, "IsRelative", fallback=True):
-                        path = root / path
-                    if path not in profiles:
+        try:
+            ini = root / "profiles.ini"
+            if ini.is_file():
+                cfg = configparser.ConfigParser()
+                try:
+                    cfg.read(ini)
+                    sections = sorted(
+                        (s for s in cfg.sections() if s.startswith("Profile")),
+                        key=lambda s: cfg.getboolean(s, "Default", fallback=False),
+                        reverse=True,
+                    )
+                    for sec in sections:
+                        val = cfg.get(sec, "Path", fallback="")
+                        if not val:
+                            continue
+                        path = Path(val).expanduser()
+                        if cfg.getboolean(sec, "IsRelative", fallback=True):
+                            path = root / path
+                        if path not in profiles:
+                            profiles.append(path)
+                except (configparser.Error, OSError):
+                    pass
+            if root.is_dir():
+                for path in root.glob("*.default*"):
+                    if path.is_dir() and path not in profiles:
                         profiles.append(path)
-            except (configparser.Error, OSError):
-                pass
-        if root.is_dir():
-            for path in root.glob("*.default*"):
-                if path.is_dir() and path not in profiles:
-                    profiles.append(path)
+        except OSError:
+            continue
     return profiles
 
 

@@ -100,6 +100,11 @@ def resolve_local_for_ui(
         month=_bump(base.month),
         today_locks=base.today_locks,
         recent_sessions=base.recent_sessions,
+        calibration_pending=base.calibration_pending,
+        calibration_ready_to_snapshot=base.calibration_ready_to_snapshot,
+        calibration_dismissed=base.calibration_dismissed,
+        today_calibrated=base.today_calibrated,
+        today_baseline_seconds=base.today_baseline_seconds,
     )
 
 
@@ -257,6 +262,7 @@ def run_pill_tick(pill) -> bool:
             pill.local_snapshot = pill.session_tracker.poll(
                 closing=False,
                 period_bounds=pill._resolved_period_bounds(),
+                onboarding_completed=pill.config_service.config.onboarding_completed,
             )
         except Exception:
             pass
@@ -296,20 +302,10 @@ def run_pill_tick(pill) -> bool:
         ctx.add_class("update-required")
 
     pill.ring_widget.set_state(vm.ring_fraction, vm.ring_state)
-    if vm.name_text is not None:
-        pill.name_lbl.set_text(vm.name_text)
-        pill.name_lbl.show()
-        pill.sep_lbl.show()
-    else:
-        pill.name_lbl.hide()
-        pill.sep_lbl.hide()
-
+    pill.island_animator.update_name_segment(vm.name_text)
     pill.time_lbl.set_text(vm.time_text)
-    if vm.eta_text is not None:
-        pill.eta_lbl.set_text(vm.eta_text)
-        pill.eta_lbl.show()
-    else:
-        pill.eta_lbl.hide()
+    pill.island_animator.update_eta_segment(vm.eta_text)
+    pill.island_animator.observe_tick_transition(vm.daily.done, vm.locked_now)
     if vm.tooltip_text is not None:
         pill.pill.set_tooltip_text(vm.tooltip_text)
 

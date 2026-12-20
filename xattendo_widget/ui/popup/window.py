@@ -1,9 +1,7 @@
 """Minimalist 42 Logtime-style dark card popup with hover-interactive Overview cards & Settings nav."""
 
-import datetime
-import math
 import time
-from typing import Any, Callable, Dict, Optional
+from typing import Any, Callable, Dict, Optional, Tuple
 
 import gi
 
@@ -11,25 +9,19 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
 from gi.repository import Gdk, GLib, Gtk
 
-from xattendo_widget import __version__
 from xattendo_widget.constants import ATTENDO_LOGIN_URL
-from xattendo_widget.core.calculator import (
-    calculate_daily_average_target,
-    campus_now,
-    compute_current_period_day,
-    compute_effective_today_metrics,
-    compute_period_skipped_indices,
-    format_compact_hours,
-    format_eta_clock,
-    format_hm,
-    format_hms,
-    merge_period_progress,
-    resolve_effective_period_target,
-)
-from xattendo_widget.i18n import format_short_date, is_rtl, tr
+from xattendo_widget.i18n import tr
 from xattendo_widget.models import LinkedAccountsState, LocalTrackerSnapshot
 from xattendo_widget.services.config_service import ConfigService
 from xattendo_widget.services.update_service import UpdateInfo, UpdateService
+from xattendo_widget.ui.popup.animator import PopupIslandAnimator
+from xattendo_widget.ui.popup.cards import (
+    render_attendo_card,
+    render_period_card,
+    render_today_card,
+    set_hover_badge,
+)
+from xattendo_widget.ui.popup.content import apply_popup_language, update_popup_content
 from xattendo_widget.ui.popup.hover import PopupHoverController
 from xattendo_widget.ui.popup.pages import build_popup_chrome
 from xattendo_widget.ui.popup.update_flow import (
@@ -38,16 +30,8 @@ from xattendo_widget.ui.popup.update_flow import (
     start_update,
     trigger_restart,
 )
-from xattendo_widget.ui.popup.cards import (
-    render_attendo_card,
-    render_period_card,
-    render_today_card,
-    set_hover_badge,
-)
-from xattendo_widget.ui.popup.content import apply_popup_language, update_popup_content
-from xattendo_widget.ui.ring_widget import CountedDaysBar, HeaderIcon, HoverProgressBar
 from xattendo_widget.ui.settings_window import SettingsPanel
-from xattendo_widget.ui.styles import apply_rtl_layout, enable_rgba
+from xattendo_widget.ui.styles import enable_rgba
 
 
 class PopupWindow(Gtk.Window):
@@ -64,6 +48,7 @@ class PopupWindow(Gtk.Window):
         update_service: Optional[UpdateService] = None,
         on_restart_after_update: Optional[Callable[[], None]] = None,
         settings_panel: Optional[SettingsPanel] = None,
+        on_dismiss_calibration: Optional[Callable[[], None]] = None,
     ) -> None:
         super().__init__(type=Gtk.WindowType.TOPLEVEL)
         self.config_service = config_service
@@ -77,6 +62,7 @@ class PopupWindow(Gtk.Window):
         self.update_service = update_service
         self.on_restart_after_update = on_restart_after_update
         self.settings_panel = settings_panel
+        self.on_dismiss_calibration = on_dismiss_calibration
         self._opened_at: float = 0.0
         self._active_page: str = "overview"
         self._pending_update: Optional[UpdateInfo] = None
@@ -86,6 +72,7 @@ class PopupWindow(Gtk.Window):
         self._last_linked: Optional[LinkedAccountsState] = None
 
         self.hover = PopupHoverController(self)
+        self.animator = PopupIslandAnimator(self)
         self._render_state: Optional[Dict[str, Any]] = None
 
         self.get_style_context().add_class("xattendo-transparent")
@@ -107,7 +94,10 @@ class PopupWindow(Gtk.Window):
         self.connect("motion-notify-event", self._on_window_pointer_event)
         self.connect("enter-notify-event", self._on_window_pointer_event)
         self.connect("leave-notify-event", self._on_window_leave)
-        self.connect("destroy", lambda *_: self._stop_peek_animation())
+        self.connect(
+            "destroy",
+            lambda *_: (self.animator.cancel(reset_opacity=False), self._stop_peek_animation()),
+        )
 
         build_popup_chrome(self)
 
@@ -156,7 +146,12 @@ class PopupWindow(Gtk.Window):
     def _reset_hover_states(self) -> None:
         self.hover.reset_hover_states()
 
+    def animate_close(self) -> None:
+        self._stop_peek_animation()
+        self.animator.animate_close()
+
     def hide(self) -> None:
+        self.animator.notify_hidden()
         self._stop_peek_animation()
         self._reset_hover_states()
         if self._active_page == "settings" and not self.is_force_update_active:
@@ -183,6 +178,7 @@ class PopupWindow(Gtk.Window):
             return
         if page_name == "settings" and self.settings_panel is None:
             return
+        prev_w = 460 if self._active_page == "settings" else 360
         self._active_page = page_name
         if page_name == "settings" and self.settings_panel is not None:
             self._stop_peek_animation()
@@ -191,7 +187,7 @@ class PopupWindow(Gtk.Window):
             self.settings_panel.sync_and_reset(
                 linked=self._last_linked, local=self._last_local
             )
-            self.card.set_size_request(460, -1)
+            target_w = 460
             self.settings_panel.show_all()
             self.settings_panel._refresh_goals_ui()
             self.settings_panel._refresh_idle_flash_ui(
@@ -203,14 +199,18 @@ class PopupWindow(Gtk.Window):
             self.stack.set_visible_child_name("settings")
         else:
             self.main_header_wrap.show()
-            self.card.set_size_request(360, -1)
+            target_w = 360
             self.stack.set_visible_child_name(page_name)
             if page_name == "overview" and self._last_local is not None:
                 self.update_content(self._last_local, self._last_linked)
         self._update_nav_buttons()
-        if self.get_visible():
-            self.resize(1, 1)
-            GLib.idle_add(self._reposition_near_anchor)
+        if self.get_visible() and prev_w != target_w:
+            self.animator.animate_width_morph(prev_w, target_w)
+        else:
+            self.card.set_size_request(target_w, -1)
+            if self.get_visible():
+                self.resize(1, 1)
+                GLib.idle_add(self._reposition_near_anchor)
 
     def set_pending_update(self, info: Optional[UpdateInfo]) -> None:
         set_pending_update(self, info)
@@ -225,15 +225,11 @@ class PopupWindow(Gtk.Window):
         trigger_restart(self)
 
     def _update_nav_buttons(self) -> None:
-        for btn, name in (
-            (self.nav_overview_btn, "overview"),
-            (self.nav_settings_btn, "settings"),
-        ):
-            ctx = btn.get_style_context()
-            if self._active_page == name:
-                ctx.add_class("active")
-            else:
-                ctx.remove_class("active")
+        ctx = self.settings_icon_btn.get_style_context()
+        if self._active_page == "settings":
+            ctx.add_class("pinned")
+        else:
+            ctx.remove_class("pinned")
 
     def apply_language(self, lang: str) -> None:
         apply_popup_language(self, lang)
@@ -244,6 +240,17 @@ class PopupWindow(Gtk.Window):
             self.on_open_web_login(target)
         else:
             self.on_open_url(fallback_url)
+
+    def _on_calibration_banner_action(self) -> None:
+        if self._last_local and self._last_local.calibration_ready_to_snapshot:
+            if self._last_linked and self._last_linked.attendo_linked:
+                self.on_refresh()
+            else:
+                self._open_link("attendo", ATTENDO_LOGIN_URL)
+            return
+        if self.on_dismiss_calibration is not None:
+            self.on_dismiss_calibration()
+        self.calibration_banner_box.hide()
 
     def contains_screen_point(self, lx: int, ly: int) -> bool:
         if not self.get_visible():
@@ -290,7 +297,7 @@ class PopupWindow(Gtk.Window):
 
     def _on_key_press(self, _widget, event) -> bool:
         if event.keyval == Gdk.KEY_Escape:
-            self.hide()
+            self.animate_close()
             return True
         return False
 
@@ -324,7 +331,7 @@ class PopupWindow(Gtk.Window):
     ) -> None:
         update_popup_content(self, local, linked, daily_done_at=daily_done_at)
 
-    def position_near(self, anchor_window: Gtk.Window) -> None:
+    def position_near(self, anchor_window: Gtk.Window) -> Tuple[int, int, bool]:
         display = Gdk.Display.get_default()
         monitor = display.get_primary_monitor() or display.get_monitor(0)
         geo = monitor.get_geometry()
@@ -347,10 +354,13 @@ class PopupWindow(Gtk.Window):
 
         centered_x = px + (pw - mw) // 2
         target_x = max(geo.x + 8, min(centered_x, geo.x + geo.width - mw - 8))
-        target_y = max(panel_bottom + 6, py + ph + 8)
+        target_y = max(panel_bottom + 2, py + ph + 2)
+        opening_below = True
         if target_y + mh > geo.y + geo.height - 8:
-            target_y = max(panel_bottom + 6, py - mh - 8)
+            target_y = max(panel_bottom + 2, py - mh - 2)
+            opening_below = False
         self.move(target_x, target_y)
+        return (target_x, target_y, opening_below)
 
     def _reposition_near_anchor(self) -> bool:
         if self.get_visible() and self._anchor_window is not None:
@@ -387,9 +397,12 @@ class PopupWindow(Gtk.Window):
             self.main_header_wrap.show()
             self.update_content(local, linked)
         self.resize(1, 1)
-        self.position_near(anchor_window)
+        tx, ty, opening_below = self.position_near(anchor_window)
+        self.animator.animate_open(tx, ty, opening_below=opening_below)
         self.present()
         if target_page == "overview":
+            self.daily_progress.animate_from_zero()
+            self.period_progress.animate_from_zero()
             self._start_peek_animation()
             GLib.idle_add(self._update_hover_from_pointer)
 
@@ -399,7 +412,7 @@ class PopupWindow(Gtk.Window):
         local: Optional[LocalTrackerSnapshot],
         linked: Optional[LinkedAccountsState],
     ) -> None:
-        if self.get_visible():
-            self.hide()
+        if self.get_visible() and not self.animator.is_closing:
+            self.animate_close()
             return
         self.open_near(anchor_window, local, linked, page="overview")

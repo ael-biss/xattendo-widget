@@ -40,6 +40,7 @@ def sync_from_config(panel) -> None:
     panel.top_bar_switch.set_active(cfg.top_bar_mode)
     panel.pin_switch.set_active(cfg.position_locked)
     panel.show_pill_eta_switch.set_active(cfg.show_pill_eta)
+    panel.show_locked_time_switch.set_active(cfg.show_locked_time)
     panel.preset_row.set_sensitive(cfg.top_bar_mode)
     panel._select_pill_mode(cfg.pill_display_mode)
     panel._select_browser(cfg.browser_preference)
@@ -134,6 +135,7 @@ def on_save_clicked(panel, _btn: Gtk.Button) -> None:
     cfg.top_bar_mode = panel.top_bar_switch.get_active()
     cfg.position_locked = panel.pin_switch.get_active()
     cfg.show_pill_eta = panel.show_pill_eta_switch.get_active()
+    cfg.show_locked_time = panel.show_locked_time_switch.get_active()
 
     # Goals
     cfg.period_target_hours = max(

@@ -3,9 +3,12 @@
 import ctypes
 import ctypes.util
 import time
-from typing import Optional, Tuple
+from typing import Any, Dict, Optional, Tuple
 
+from xattendo_widget.services.dev_logger import log_dev_event
 from xattendo_widget.services.x11_topbar import is_x11_session
+
+_BACKEND_RETRY_BACKOFF_SEC = 30.0
 
 try:
     import gi
@@ -78,14 +81,36 @@ class IdleMonitor:
 
     def __init__(self) -> None:
         self._last_activity_mono: Optional[float] = None
+        self._raw_input_active: bool = False
         self._libx11: Optional[ctypes.CDLL] = None
         self._libxss: Optional[ctypes.CDLL] = None
         self._dpy: Optional[int] = None
         self._root: int = 0
         self._xss_info = None
         self._xss_unavailable: bool = False
+        self._xss_retry_after_mono: float = 0.0
         self._dbus: Optional[object] = None
-        self._mutter_unavailable: bool = False
+        self._mutter_retry_after_mono: float = 0.0
+
+    def set_raw_input_active(
+        self, active: bool, mono_ts: Optional[float] = None
+    ) -> None:
+        """Inform IdleMonitor whether continuous XInput2 raw activity monitoring is live."""
+        self._raw_input_active = bool(active)
+        if self._raw_input_active and self._last_activity_mono is None:
+            ts = mono_ts if mono_ts is not None else time.monotonic()
+            seed_idle = self._query_xss_idle_seconds()
+            if seed_idle is None:
+                seed_idle = self._query_mutter_idle_seconds()
+            self._last_activity_mono = max(0.0, ts - (seed_idle or 0.0))
+        log_dev_event(
+            "idle",
+            "raw_input_monitor_state",
+            {
+                "active": self._raw_input_active,
+                "seeded_last_activity": self._last_activity_mono is not None,
+            },
+        )
 
     def record_activity(self, mono_ts: Optional[float] = None) -> None:
         """Record a user keyboard or mouse activity timestamp."""
@@ -96,6 +121,8 @@ class IdleMonitor:
             return True
         if self._xss_unavailable or not is_x11_session():
             return False
+        if time.monotonic() < self._xss_retry_after_mono:
+            return False
 
         libx11, libxss = _load_xss_libs()
         if not libx11 or not libxss:
@@ -104,7 +131,8 @@ class IdleMonitor:
 
         dpy = libx11.XOpenDisplay(None)
         if not dpy:
-            self._xss_unavailable = True
+            self._xss_retry_after_mono = time.monotonic() + _BACKEND_RETRY_BACKOFF_SEC
+            log_dev_event("idle", "xss_open_display_failed", {})
             return False
 
         ev_base = ctypes.c_int(0)
@@ -119,7 +147,7 @@ class IdleMonitor:
         info = libxss.XScreenSaverAllocInfo()
         if not info:
             libx11.XCloseDisplay(dpy)
-            self._xss_unavailable = True
+            self._xss_retry_after_mono = time.monotonic() + _BACKEND_RETRY_BACKOFF_SEC
             return False
 
         self._libx11 = libx11
@@ -137,13 +165,30 @@ class IdleMonitor:
                 self._dpy, self._root, self._xss_info
             )
             if not ok:
+                log_dev_event(
+                    "idle",
+                    "xss_query_failed",
+                    {},
+                    throttle_key="xss_query_failed",
+                    min_interval_sec=30.0,
+                )
                 return None
             return max(0.0, float(self._xss_info.contents.idle) / 1000.0)
-        except Exception:
+        except Exception as exc:
+            log_dev_event(
+                "idle",
+                "xss_query_exception",
+                {"error": str(exc)},
+                throttle_key="xss_query_exc",
+                min_interval_sec=30.0,
+            )
             return None
 
     def _query_mutter_idle_seconds(self) -> Optional[float]:
-        if self._mutter_unavailable or Gio is None or GLib is None:
+        if Gio is None or GLib is None:
+            return None
+        now_mono = time.monotonic()
+        if now_mono < self._mutter_retry_after_mono:
             return None
         try:
             if self._dbus is None:
@@ -156,30 +201,70 @@ class IdleMonitor:
                 None,
                 GLib.VariantType("(t)"),
                 Gio.DBusCallFlags.NONE,
-                200,
+                350,
                 None,
             )
             idle_ms = res.unpack()[0]
             return max(0.0, float(idle_ms) / 1000.0)
-        except Exception:
-            self._mutter_unavailable = True
+        except Exception as exc:
+            self._mutter_retry_after_mono = now_mono + _BACKEND_RETRY_BACKOFF_SEC
+            self._dbus = None
+            log_dev_event(
+                "idle",
+                "mutter_query_backoff",
+                {"error": str(exc), "retry_in_sec": _BACKEND_RETRY_BACKOFF_SEC},
+                throttle_key="mutter_backoff",
+                min_interval_sec=30.0,
+            )
             return None
 
-    def get_idle_seconds(self, now_mono: Optional[float] = None) -> Optional[float]:
-        """Return seconds since last keyboard or mouse activity, or None if unavailable."""
+    def get_idle_diagnostics(
+        self, now_mono: Optional[float] = None
+    ) -> Dict[str, Any]:
+        """Return effective idle seconds plus raw readings from each idle backend."""
         ts = now_mono if now_mono is not None else time.monotonic()
-        sys_idle = self._query_xss_idle_seconds()
-        if sys_idle is None:
-            sys_idle = self._query_mutter_idle_seconds()
-
+        xss_idle = self._query_xss_idle_seconds()
+        mutter_idle = (
+            self._query_mutter_idle_seconds()
+            if (xss_idle is None or __debug__)
+            else None
+        )
         event_idle = (
             max(0.0, ts - self._last_activity_mono)
             if self._last_activity_mono is not None
             else None
         )
-        if sys_idle is not None and event_idle is not None:
-            return min(sys_idle, event_idle)
-        return sys_idle if sys_idle is not None else event_idle
+
+        # When continuous XInput2 raw hardware monitoring is active, trust event_idle
+        # so XResetScreenSaver calls from browsers/video/Electron cannot mask real
+        # keyboard/mouse inactivity and let the workstation auto-lock.
+        if self._raw_input_active and event_idle is not None:
+            effective: Optional[float] = event_idle
+            source = "xinput2_raw"
+        else:
+            sys_idle = xss_idle if xss_idle is not None else mutter_idle
+            if sys_idle is not None and event_idle is not None:
+                effective = min(sys_idle, event_idle)
+                source = "min_sys_event"
+            elif sys_idle is not None:
+                effective = sys_idle
+                source = "xss" if xss_idle is not None else "mutter"
+            else:
+                effective = event_idle
+                source = "event_only" if event_idle is not None else "none"
+
+        return {
+            "effective": effective,
+            "source": source,
+            "event_idle": event_idle,
+            "xss_idle": xss_idle,
+            "mutter_idle": mutter_idle,
+            "raw_input_active": self._raw_input_active,
+        }
+
+    def get_idle_seconds(self, now_mono: Optional[float] = None) -> Optional[float]:
+        """Return seconds since last keyboard or mouse activity, or None if unavailable."""
+        return self.get_idle_diagnostics(now_mono=now_mono)["effective"]
 
     def stop(self) -> None:
         """Release X11 display and XScreenSaverInfo resources."""

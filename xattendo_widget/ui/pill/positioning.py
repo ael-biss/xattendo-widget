@@ -135,11 +135,7 @@ class PillPositionController:
         if hovered == self.pill._raw_hovered:
             return
         self.pill._raw_hovered = hovered
-        ctx = self.pill.pill.get_style_context()
-        if hovered:
-            ctx.add_class("xattendo-pill-hover")
-        else:
-            ctx.remove_class("xattendo-pill-hover")
+        self.pill.island_animator.set_hovered(hovered)
 
     def on_raw_button_press(self, button: int, rx_px: int, ry_px: int) -> None:
         lx, ly = self.x11_to_logical(rx_px, ry_px)
@@ -151,7 +147,7 @@ class PillPositionController:
                 and not self.pill.popup_win.contains_screen_point(lx, ly)
                 and not self.hit_test_top_bar(lx, ly)
             ):
-                self.pill.popup_win.hide()
+                self.pill.popup_win.animate_close()
                 return
         if not self.hit_test_top_bar(lx, ly):
             return
@@ -168,12 +164,14 @@ class PillPositionController:
             if self.pill.popup_win.is_force_update_active:
                 if not self.pill.popup_win.get_visible():
                     self.pill.popup_win.toggle_near(
-                        self, self.pill._current_local_for_ui(), self.pill.linked_state
+                        self.pill,
+                        self.pill._current_local_for_ui(),
+                        self.pill.linked_state,
                     )
                 return
             self.pill.history_win.hide()
             self.pill.popup_win.open_near(
-                self,
+                self.pill,
                 self.pill._current_local_for_ui(),
                 self.pill.linked_state,
                 page="settings",
@@ -189,7 +187,7 @@ class PillPositionController:
             self.pill.config_service.save(notify=False)
         elif button == 1:
             self.pill.popup_win.toggle_near(
-                self, self.pill._current_local_for_ui(), self.pill.linked_state
+                self.pill, self.pill._current_local_for_ui(), self.pill.linked_state
             )
 
     def on_raw_motion(self, rx_px: int, ry_px: int, mask: int) -> None:
@@ -233,12 +231,14 @@ class PillPositionController:
             if self.pill.popup_win.is_force_update_active:
                 if not self.pill.popup_win.get_visible():
                     self.pill.popup_win.toggle_near(
-                        self, self.pill._current_local_for_ui(), self.pill.linked_state
+                        self.pill,
+                        self.pill._current_local_for_ui(),
+                        self.pill.linked_state,
                     )
                 return True
             self.pill.history_win.hide()
             self.pill.popup_win.open_near(
-                self,
+                self.pill,
                 self.pill._current_local_for_ui(),
                 self.pill.linked_state,
                 page="settings",
@@ -273,7 +273,7 @@ class PillPositionController:
                 self.pill.config_service.save(notify=False)
             else:
                 self.pill.popup_win.toggle_near(
-                    self, self.pill._current_local_for_ui(), self.pill.linked_state
+                    self.pill, self.pill._current_local_for_ui(), self.pill.linked_state
                 )
             return True
         return False

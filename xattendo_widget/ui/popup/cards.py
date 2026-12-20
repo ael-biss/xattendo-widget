@@ -1,7 +1,5 @@
 """Card rendering helpers for Today, Period, and Attendo overview cards."""
 
-from typing import Dict
-
 import gi
 
 gi.require_version("Gtk", "3.0")
@@ -10,7 +8,6 @@ from gi.repository import GLib, Gtk
 from xattendo_widget.core.calculator import (
     format_compact_hours,
     format_eta_clock,
-    format_hm,
     format_hms,
 )
 from xattendo_widget.i18n import tr
@@ -38,6 +35,7 @@ def render_today_card(popup) -> None:
     daily = st["daily"]
     today_net = st["today_net"]
     today_locked = st.get("today_locked", 0.0)
+    show_locked_time = st.get("show_locked_time", True)
     now_ts = st["now_ts"]
     daily_done_at = st["daily_done_at"]
     live_session = st["live_session"]
@@ -55,6 +53,9 @@ def render_today_card(popup) -> None:
         r_ctx.remove_class(cls)
 
     if not hovered:
+        popup.hero_title_lbl.set_text(
+            "Today's active time" if lang == "en" else tr(lang, "todays_active_time")
+        )
         if daily.is_off_day:
             r_ctx.add_class("xattendo-stat-amber")
             popup.today_right_lbl.set_text(tr(lang, "off_day_badge"))
@@ -76,13 +77,13 @@ def render_today_card(popup) -> None:
                     lang,
                     "active_of_target",
                     logged=f"<b>{logged_esc}</b>",
-                    target=f"<span foreground='#9AA9C0'>{target_esc}</span>",
+                    target=f"<span foreground='#8E8E93'>{target_esc}</span>",
                 )
             )
         else:
             popup.today_bottom_lbl.set_markup(f"<b>{logged_esc}</b>")
         popup.today_hover_badge.hide()
-        if today_locked >= 1.0 or locked_now:
+        if show_locked_time and (today_locked >= 1.0 or locked_now):
             popup.today_locked_lbl.set_text(
                 f"{tr(lang, 'locked_label')} {format_hms(today_locked)}"
             )
@@ -93,7 +94,15 @@ def render_today_card(popup) -> None:
             popup.today_locked_badge.hide()
         return
 
-    # Hovered state
+    # Hovered state: richer descriptive context
+    if daily.daily_target_seconds > 0 and not daily.is_off_day:
+        popup.hero_title_lbl.set_text(
+            tr(
+                lang,
+                "hover_today_target_title",
+                target=format_compact_hours(daily.daily_target_seconds),
+            )
+        )
     popup.today_locked_badge.hide()
     r_ctx.add_class("xattendo-live-status")
     hms = format_hms(today_net)
@@ -106,9 +115,16 @@ def render_today_card(popup) -> None:
         r_ctx.add_class("idle")
         popup.today_right_lbl.set_text(tr(lang, "hover_idle_time", time=hms))
 
+    locked_note = ""
+    if show_locked_time and today_locked >= 60.0:
+        locked_txt = GLib.markup_escape_text(
+            tr(lang, "hover_locked_suffix", time=format_compact_hours(today_locked))
+        )
+        locked_note = f" <span foreground='#8E8E93'>· {locked_txt}</span>"
+
     if daily.is_off_day:
         popup.today_bottom_lbl.set_markup(
-            f"<span foreground='#FBD876'><b>{GLib.markup_escape_text(tr(lang, 'off_day_badge'))}</b></span>"
+            f"<span foreground='#FFD60A'><b>{GLib.markup_escape_text(tr(lang, 'off_day_badge'))}</b></span>{locked_note}"
         )
         set_hover_badge(
             popup.today_hover_badge,
@@ -117,7 +133,7 @@ def render_today_card(popup) -> None:
         )
     elif daily.done:
         popup.today_bottom_lbl.set_markup(
-            f"<span foreground='#ACF0C9'><b>{GLib.markup_escape_text(tr(lang, 'pace_done_text'))}</b></span>"
+            f"<span foreground='#30D158'><b>{GLib.markup_escape_text(tr(lang, 'pace_done_text'))}</b></span>"
         )
         badge_txt = (
             tr(lang, "done_at_badge", time=daily_done_at)
@@ -133,7 +149,9 @@ def render_today_card(popup) -> None:
             "daily_left_fmt",
             time=format_compact_hours(daily.remaining_today_seconds),
         )
-        popup.today_bottom_lbl.set_markup(f"<b>{GLib.markup_escape_text(left_txt)}</b>")
+        popup.today_bottom_lbl.set_markup(
+            f"<b>{GLib.markup_escape_text(left_txt)}</b>{locked_note}"
+        )
         if locked_now:
             set_hover_badge(
                 popup.today_hover_badge,
@@ -195,19 +213,29 @@ def render_period_card(popup) -> None:
                 lang,
                 "active_of_target",
                 logged=f"<b>{logged_esc}</b>",
-                target=f"<span foreground='#9AA9C0'>{target_esc}</span>{min_suffix}",
+                target=f"<span foreground='#8E8E93'>{target_esc}</span>{min_suffix}",
             )
         )
         popup.period_hover_badge.hide()
         return
 
-    # Hovered state
+    # Hovered state: descriptive remaining pace or ahead-of-target buffer
     if reached:
         r_ctx.add_class("xattendo-stat-green")
         popup.period_right_lbl.set_text(tr(lang, "goal_reached_text"))
-        popup.period_bottom_lbl.set_markup(
-            f"<span foreground='#ACF0C9'><b>{GLib.markup_escape_text(tr(lang, 'goal_reached_text'))}</b></span>"
-        )
+        ahead_sec = max(0.0, (p_hours - target_h) * 3600.0)
+        if ahead_sec >= 60.0:
+            ahead_txt = GLib.markup_escape_text(
+                tr(lang, "hover_ahead_fmt", time=format_compact_hours(ahead_sec))
+            )
+            popup.period_bottom_lbl.set_markup(
+                f"<span foreground='#30D158'><b>{GLib.markup_escape_text(tr(lang, 'goal_reached_text'))}</b></span>"
+                f" <span foreground='#8E8E93'>· {ahead_txt}</span>"
+            )
+        else:
+            popup.period_bottom_lbl.set_markup(
+                f"<span foreground='#30D158'><b>{GLib.markup_escape_text(tr(lang, 'goal_reached_text'))}</b></span>"
+            )
         set_hover_badge(
             popup.period_hover_badge,
             tr(lang, "daily_done_badge"),
@@ -240,6 +268,8 @@ def render_attendo_card(popup) -> None:
     hovered = popup._card_hovered["attendo"]
     att_linked = st["att_linked"]
     counted_days = st["counted_days"]
+    attendo_total_h = st.get("attendo_total_h", 0.0)
+    day_slots = st.get("day_slots") or []
 
     ctx = popup.attendo_days_lbl.get_style_context()
     ctx.remove_class("accent")
@@ -252,16 +282,46 @@ def render_attendo_card(popup) -> None:
         return
 
     popup.attendo_link_btn.hide()
-    popup.attendo_days_lbl.show()
     if not hovered:
         popup.attendo_days_lbl.set_text(tr(lang, "days_of_seven", counted=counted_days))
+        popup.attendo_days_lbl.show()
         return
 
-    to_go = max(0, 7 - counted_days)
-    if to_go == 0:
-        ctx.add_class("done")
-        popup.attendo_days_lbl.set_text(tr(lang, "days_of_seven", counted=7))
-    else:
-        ctx.add_class("accent")
-        go_key = "days_to_go_one" if to_go == 1 else "days_to_go_many"
-        popup.attendo_days_lbl.set_text(tr(lang, go_key, days=to_go))
+    # If pointing directly at a specific weekday segment, show its exact logged hours & status
+    hov_idx = getattr(popup.days_bar, "_hovered_index", None)
+    if hov_idx is not None and 0 <= hov_idx < len(day_slots):
+        slot = day_slots[hov_idx]
+        hrs = slot.get("hours")
+        if slot.get("is_off") and (hrs is None or hrs < 0.05):
+            hrs_txt = tr(lang, "off_day_badge")
+            status_txt = tr(lang, "day_tile_off")
+        elif hrs is None:
+            hrs_txt = "0h"
+            status_txt = tr(lang, "hover_day_upcoming")
+        else:
+            hrs_txt = format_compact_hours(max(0.0, float(hrs)) * 3600.0)
+            if slot.get("is_today"):
+                status_txt = tr(lang, "hover_day_today")
+            elif slot.get("counted"):
+                status_txt = tr(lang, "hover_day_counted")
+            elif hrs < 0.05:
+                status_txt = tr(lang, "hover_day_no_log")
+            else:
+                status_txt = tr(lang, "status_not_counted")
+        if slot.get("counted"):
+            ctx.add_class("done")
+        else:
+            ctx.add_class("accent")
+        popup.attendo_days_lbl.set_text(
+            tr(
+                lang,
+                "hover_day_summary_fmt",
+                day=slot.get("label", ""),
+                hours=hrs_txt,
+                status=status_txt,
+            )
+        )
+        popup.attendo_days_lbl.show()
+        return
+
+    popup.attendo_days_lbl.hide()

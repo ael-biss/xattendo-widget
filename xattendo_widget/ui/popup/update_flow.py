@@ -15,8 +15,7 @@ from xattendo_widget.services.update_service import UpdateInfo
 def set_pending_update(popup, info: Optional[UpdateInfo]) -> None:
     popup._pending_update = info
     mandatory = bool(info and info.mandatory)
-    for btn in (popup.nav_overview_btn, popup.nav_settings_btn):
-        btn.set_sensitive(not mandatory)
+    popup.settings_icon_btn.set_sensitive(not mandatory)
 
     if info is None:
         popup.update_banner_box.hide()

@@ -143,6 +143,7 @@ class OnboardingWindow(Gtk.Window):
         self.set_title(tr(norm, "guide_win_title"))
         self.header_title_lbl.set_text(tr(norm, "app_name"))
         self.slide_login_btn.set_label(tr(norm, "web_login_btn"))
+        self.slide_calibration_lbl.set_text(tr(norm, "calibration_guide_note"))
 
         for code, btn in self._lang_buttons.items():
             ctx = btn.get_style_context()
@@ -221,10 +222,15 @@ class OnboardingWindow(Gtk.Window):
         self._step = min(self.TOTAL_STEPS - 1, self._step + 1)
         self._update_step_ui()
 
-    def open_guide(self, step: int = 0) -> None:
+    def open_guide(self, step: int = 0, calibration_pending: bool = False) -> None:
         self._step = max(0, min(self.TOTAL_STEPS - 1, int(step)))
         self.apply_language(self._lang())
         self._update_step_ui()
+        if calibration_pending:
+            self.slide_calibration_box.show()
+            self.slide_calibration_lbl.show()
+        else:
+            self.slide_calibration_box.hide()
         self.show_all()
         self.present_with_time(Gtk.get_current_event_time() or Gdk.CURRENT_TIME)
 

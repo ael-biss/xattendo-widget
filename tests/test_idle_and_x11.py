@@ -141,15 +141,15 @@ class TestIdleAndX11(unittest.TestCase):
         except ImportError:
             self.skipTest("PyGObject (gi) not installed")
 
-        # Palette check
+        # Palette check (Dynamic Island obsidian/emerald/amber/sky palette)
         css_text = APP_CSS.decode("utf-8")
         for hex_col in (
-            "#ACF0C9",
-            "#FBD876",
-            "#DEEAAA",
-            "#4FB3FF",
-            "#3D9268",
-            "#2A6FA3",
+            "#30D158",
+            "#FFD60A",
+            "#38BDF8",
+            "#F5F5F7",
+            "#050507",
+            "#111318",
         ):
             self.assertIn(hex_col, css_text)
 

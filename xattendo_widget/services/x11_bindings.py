@@ -198,3 +198,82 @@ def _load_x11_libs() -> Tuple[Optional[ctypes.CDLL], Optional[ctypes.CDLL]]:
     libxi.XISelectEvents.restype = ctypes.c_int
 
     return (libx11, libxi)
+
+
+def query_fullscreen_active(
+    libx11: ctypes.CDLL,
+    dpy: int,
+    root: int,
+    atom_active_win: int,
+    atom_wm_state: int,
+    atom_fullscreen: int,
+) -> bool:
+    """Return True if the focused X11 window currently has _NET_WM_STATE_FULLSCREEN."""
+    if not dpy or not libx11 or not atom_active_win:
+        return False
+
+    actual_type = ctypes.c_ulong(0)
+    actual_format = ctypes.c_int(0)
+    nitems = ctypes.c_ulong(0)
+    bytes_after = ctypes.c_ulong(0)
+    prop = ctypes.c_void_p(0)
+
+    prev_handler = libx11.XSetErrorHandler(
+        ctypes.cast(_IGNORE_ERROR_CB, ctypes.c_void_p)
+    )
+    try:
+        status = libx11.XGetWindowProperty(
+            dpy,
+            root,
+            atom_active_win,
+            0,
+            1,
+            0,
+            XA_WINDOW,
+            ctypes.byref(actual_type),
+            ctypes.byref(actual_format),
+            ctypes.byref(nitems),
+            ctypes.byref(bytes_after),
+            ctypes.byref(prop),
+        )
+        if status != X_SUCCESS or not prop.value or nitems.value < 1:
+            if prop.value:
+                libx11.XFree(prop)
+            return False
+
+        active_win = ctypes.cast(prop, ctypes.POINTER(ctypes.c_ulong))[0]
+        libx11.XFree(prop)
+        prop = ctypes.c_void_p(0)
+        if not active_win:
+            return False
+
+        status = libx11.XGetWindowProperty(
+            dpy,
+            active_win,
+            atom_wm_state,
+            0,
+            64,
+            0,
+            XA_ATOM,
+            ctypes.byref(actual_type),
+            ctypes.byref(actual_format),
+            ctypes.byref(nitems),
+            ctypes.byref(bytes_after),
+            ctypes.byref(prop),
+        )
+        libx11.XSync(dpy, 0)
+        if status != X_SUCCESS or not prop.value or actual_format.value != 32:
+            if prop.value:
+                libx11.XFree(prop)
+            return False
+
+        atoms = ctypes.cast(prop, ctypes.POINTER(ctypes.c_ulong))
+        is_fs = any(atoms[i] == atom_fullscreen for i in range(nitems.value))
+        libx11.XFree(prop)
+        return is_fs
+    except Exception:
+        if prop.value:
+            libx11.XFree(prop)
+        return False
+    finally:
+        libx11.XSetErrorHandler(prev_handler)

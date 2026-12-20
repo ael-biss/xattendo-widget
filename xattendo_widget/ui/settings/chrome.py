@@ -96,6 +96,13 @@ def build_settings_chrome(panel) -> None:
     title_col.pack_start(panel.header_title_lbl, False, False, 0)
     title_col.pack_start(panel.header_sub_lbl, False, False, 0)
     header.pack_start(title_col, True, True, 0)
+
+    panel.back_icon_btn = Gtk.Button(label="←")
+    panel.back_icon_btn.get_style_context().add_class("xattendo-header-icon-btn")
+    panel.back_icon_btn.set_valign(Gtk.Align.CENTER)
+    panel.back_icon_btn.connect("clicked", panel._on_cancel_clicked)
+    header.pack_end(panel.back_icon_btn, False, False, 0)
+
     header_wrap.pack_start(header, False, False, 0)
     panel.pack_start(header_wrap, False, False, 0)
 
@@ -121,7 +128,8 @@ def build_settings_chrome(panel) -> None:
     panel.pack_start(scrolled, True, True, 0)
 
     panel.settings_stack = Gtk.Stack()
-    panel.settings_stack.set_transition_type(Gtk.StackTransitionType.NONE)
+    panel.settings_stack.set_transition_type(Gtk.StackTransitionType.CROSSFADE)
+    panel.settings_stack.set_transition_duration(160)
     panel.settings_stack.set_vhomogeneous(False)
     panel.settings_stack.add_named(panel._build_general_tab(), "general")
     panel.settings_stack.add_named(panel._build_goals_tab(), "goals")
@@ -129,7 +137,7 @@ def build_settings_chrome(panel) -> None:
     panel.settings_stack.add_named(panel._build_about_tab(), "about")
     scrolled.add(panel.settings_stack)
 
-    # Action Footer: Cancel / Save (above Overview | Settings bar)
+    # Action Footer: Cancel / Save
     footer = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
     footer.get_style_context().add_class("xattendo-settings-footer")
 

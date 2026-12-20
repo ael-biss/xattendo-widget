@@ -239,38 +239,39 @@ def compute_effective_today_metrics(
     linked: Optional[LinkedAccountsState],
     now_ts: Optional[float] = None,
 ) -> Tuple[float, float, float]:
-    """Fuse today's local session/locks with linked 42 Intra / Attendo totals.
+    """Fuse today's local unlocked tracking with Attendo's official net recorded hours.
+
+    Both 42 Intra (`intra_today_seconds`) and Attendo's `todayHoursEstimation`
+    (`attendo_live_seconds`) report GROSS time including screen-lock intervals, so
+    neither is allowed to inflate today's active net time. Only `attendo_recorded_today_seconds`
+    (`todayHours`, official net from closed sessions excluding locks) is combined with
+    the current open session's unlocked time when local history is incomplete.
 
     Returns (today_net_sec, today_gross_sec, today_locked_sec).
     """
     locked = max(0.0, float(local.today.locked_seconds))
-    cur = local.current_session
-    ts = now_ts if now_ts is not None else local.now_ts
-    elapsed_since_sync = (
-        max(0.0, min(ts - linked.fetched_at, 600.0))
-        if (linked and linked.fetched_at > 0 and cur and cur.live)
-        else 0.0
-    )
+    local_net = max(0.0, float(local.today.net_seconds))
+    local_gross = max(0.0, float(local.today.gross_seconds))
 
-    gross = max(0.0, float(local.today.gross_seconds))
-    has_intra = bool(
-        linked and linked.intra_linked and linked.intra_today_seconds is not None
-    )
-    if has_intra and linked is not None and linked.intra_today_seconds is not None:
-        gross = max(gross, float(linked.intra_today_seconds) + elapsed_since_sync)
-    elif linked and linked.attendo_linked and linked.attendo_live_seconds is not None:
-        gross = max(gross, float(linked.attendo_live_seconds) + elapsed_since_sync)
+    if local.today_calibrated:
+        return (local_net, max(local_gross, local_net + locked), locked)
 
-    net = max(0.0, gross - locked)
+    net = local_net
     if (
         linked
         and linked.attendo_linked
         and linked.attendo_recorded_today_seconds is not None
-        and not has_intra
     ):
-        net = max(net, float(linked.attendo_recorded_today_seconds))
-        gross = max(gross, net + locked)
+        recorded_net = max(0.0, float(linked.attendo_recorded_today_seconds))
+        cur = local.current_session
+        cur_open_net = (
+            min(local_net, max(0.0, float(cur.net_sec)))
+            if (cur is not None and cur.live)
+            else 0.0
+        )
+        net = max(net, recorded_net + cur_open_net)
 
+    gross = max(local_gross, net + locked)
     return (net, gross, locked)
 
 

@@ -16,11 +16,45 @@ DIST_DIR = os.path.join(REPO_DIR, "dist")
 OUT_FILE = os.path.join(DIST_DIR, "xattendo-widget.pyz")
 
 
+_NOOP_DEV_LOGGER_SRC = '''"""Production no-op stub for dev_logger (dev logging is stripped from user builds)."""
+
+
+class _NoOpLogger:
+    enabled = False
+
+
+_NOOP = _NoOpLogger()
+
+
+def is_bundled_pyz(*_a, **_kw) -> bool:
+    return True
+
+
+def is_dev_logging_allowed(*_a, **_kw) -> bool:
+    return False
+
+
+def configure_dev_logger(*_a, **_kw) -> bool:
+    return False
+
+
+def get_dev_logger():
+    return _NOOP
+
+
+def log_dev_event(*_a, **_kw) -> bool:
+    return False
+'''
+
+
 def build() -> None:
     os.makedirs(DIST_DIR, exist_ok=True)
     with tempfile.TemporaryDirectory() as tmp:
         stage_dir = os.path.join(tmp, "stage")
         os.makedirs(stage_dir)
+        noop_logger_py = os.path.join(tmp, "dev_logger_noop.py")
+        with open(noop_logger_py, "w", encoding="utf-8") as fh:
+            fh.write(_NOOP_DEV_LOGGER_SRC)
 
         # Compile xattendo_widget package to bytecode (.pyc only, no .py source)
         pkg_src = os.path.join(REPO_DIR, "xattendo_widget")
@@ -32,6 +66,11 @@ def build() -> None:
             for fname in files:
                 if fname.endswith(".py"):
                     src_py = os.path.join(root, fname)
+                    if (
+                        os.path.normpath(os.path.join(rel_root, fname))
+                        == os.path.normpath("xattendo_widget/services/dev_logger.py")
+                    ):
+                        src_py = noop_logger_py
                     out_pyc = os.path.join(out_root, fname + "c")
                     py_compile.compile(src_py, cfile=out_pyc, doraise=True, optimize=2)
 
@@ -50,6 +89,7 @@ def build() -> None:
             "xattendo_alert.svg",
             "pin_icon.svg",
             "reload_icon.svg",
+            "settings-general.svg",
             "author_avatar.png",
         )
         out_assets = os.path.join(stage_dir, "assets")

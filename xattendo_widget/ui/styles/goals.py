@@ -1,10 +1,10 @@
-"""Goals tab period summary, day slots, and validation styles."""
+"""Dynamic Island goals tab period summary, day slots, and validation styles."""
 
 GOALS_CSS = b"""/* Goals Tab Makeover */
 .xattendo-attendo-min-pill {
-    background-color: #241D0B;
-    border: 1px solid #6B531A;
-    color: #FBD876;
+    background-color: rgba(255, 214, 10, 0.14);
+    border: 1px solid rgba(255, 214, 10, 0.38);
+    color: #FFD60A;
     border-radius: 999px;
     padding: 2px 9px;
     font-size: 10.5px;
@@ -14,74 +14,74 @@ GOALS_CSS = b"""/* Goals Tab Makeover */
 .xattendo-day-tile-wd {
     font-size: 9.5px;
     font-weight: 600;
-    color: #9AA9C0;
+    color: #8E8E93;
 }
 
 .xattendo-day-tile-num {
     font-size: 13px;
     font-weight: 800;
-    color: #E8EEF8;
+    color: #F5F5F7;
 }
 
 .xattendo-day-tile-tag {
     font-size: 9px;
     font-weight: 600;
-    color: #9AA9C0;
+    color: #8E8E93;
 }
 
 .xattendo-day-tile.done {
-    background-color: #0D1626;
-    border-color: #1A2A3D;
+    background-color: #0D1014;
+    border-color: rgba(255, 255, 255, 0.08);
 }
 
 .xattendo-day-tile.done .xattendo-day-tile-num,
 .xattendo-day-tile.done .xattendo-day-tile-val {
-    color: #9AA9C0;
+    color: #8E8E93;
 }
 
 .xattendo-day-tile.done .xattendo-day-tile-tag {
-    color: #6EE7B7;
+    color: #30D158;
 }
 
 .xattendo-day-tile.today {
-    background-color: #102438;
-    border-color: #4FB3FF;
+    background-color: rgba(56, 189, 248, 0.14);
+    border-color: #38BDF8;
 }
 
 .xattendo-day-tile.today .xattendo-day-tile-wd,
 .xattendo-day-tile.today .xattendo-day-tile-val,
 .xattendo-day-tile.today .xattendo-day-tile-tag {
-    color: #4FB3FF;
+    color: #38BDF8;
 }
 
 .xattendo-day-tile.pinned {
-    background-color: #241D0B;
-    border-color: #D4A13E;
+    background-color: rgba(255, 214, 10, 0.12);
+    border-color: #FFD60A;
 }
 
 .xattendo-day-tile.pinned .xattendo-day-tile-wd,
 .xattendo-day-tile.pinned .xattendo-day-tile-num,
 .xattendo-day-tile.pinned .xattendo-day-tile-val,
 .xattendo-day-tile.pinned .xattendo-day-tile-tag {
-    color: #FBD876;
+    color: #FFD60A;
 }
 
 .xattendo-day-tile.off .xattendo-day-tile-num,
 .xattendo-day-tile.off .xattendo-day-tile-wd {
-    color: #64748B;
+    color: #52525B;
 }
 
 .xattendo-bonus-bar {
-    background-color: #0B1220;
-    border: 1px solid #1E2A40;
-    border-radius: 9px;
+    background-color: #090A0D;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 12px;
     padding: 7px 10px;
 }
 
 .xattendo-bonus-pill {
-    background-color: #241D0B;
-    border: 1px solid #6B531A;
-    color: #FBD876;
+    background-color: rgba(255, 214, 10, 0.14);
+    border: 1px solid rgba(255, 214, 10, 0.38);
+    color: #FFD60A;
     border-radius: 999px;
     padding: 1px 8px;
     font-family: "JetBrains Mono", "Ubuntu Mono", "DejaVu Sans Mono", monospace;
@@ -90,22 +90,22 @@ GOALS_CSS = b"""/* Goals Tab Makeover */
 }
 
 .xattendo-day-editor-card {
-    background-color: #0B1220;
-    border: 1px solid #2A6FA3;
-    border-radius: 10px;
+    background-color: #090A0D;
+    border: 1px solid rgba(56, 189, 248, 0.42);
+    border-radius: 14px;
     padding: 10px 11px;
 }
 
 .xattendo-day-editor-card.pinned {
-    border-color: #8D7027;
+    border-color: rgba(255, 214, 10, 0.50);
 }
 
 .xattendo-rebalance-banner {
-    background-color: #102438;
-    border: 1px solid #2A6FA3;
-    border-radius: 8px;
+    background-color: rgba(56, 189, 248, 0.12);
+    border: 1px solid rgba(56, 189, 248, 0.36);
+    border-radius: 10px;
     padding: 6px 10px;
-    color: #4FB3FF;
+    color: #38BDF8;
     font-size: 11px;
     font-weight: 600;
 }
@@ -118,56 +118,56 @@ GOALS_CSS = b"""/* Goals Tab Makeover */
 }
 
 .xattendo-summary-pill.ok {
-    background-color: #10301F;
-    border: 1px solid #255A3E;
-    color: #ACF0C9;
+    background-color: rgba(48, 209, 88, 0.14);
+    border: 1px solid rgba(48, 209, 88, 0.38);
+    color: #30D158;
 }
 
 .xattendo-summary-pill.error {
-    background-color: #2A1215;
-    border: 1px solid #7F1D1D;
-    color: #FCA5A5;
+    background-color: rgba(255, 69, 58, 0.16);
+    border: 1px solid rgba(255, 69, 58, 0.45);
+    color: #FF453A;
 }
 
 .xattendo-summary-metric {
-    background-color: #0B1220;
-    border: 1px solid #1E2A40;
-    border-radius: 9px;
+    background-color: #090A0D;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 12px;
     padding: 7px 9px;
 }
 
 .xattendo-summary-metric-lbl {
     font-size: 10px;
     font-weight: 500;
-    color: #9AA9C0;
+    color: #8E8E93;
 }
 
 .xattendo-summary-metric-val {
     font-family: "JetBrains Mono", "Ubuntu Mono", "DejaVu Sans Mono", monospace;
     font-size: 13px;
     font-weight: 800;
-    color: #E8EEF8;
+    color: #F5F5F7;
 }
 
 .xattendo-summary-metric-val.accent {
-    color: #4FB3FF;
+    color: #38BDF8;
 }
 
 .xattendo-planned-val {
     font-family: "JetBrains Mono", "Ubuntu Mono", "DejaVu Sans Mono", monospace;
     font-size: 11px;
     font-weight: 700;
-    color: #ACF0C9;
+    color: #30D158;
 }
 
 .xattendo-planned-val.error {
-    color: #F87171;
+    color: #FF453A;
 }
 
 .xattendo-goals-error-card {
-    background-color: #2A1215;
-    border: 1px solid #7F1D1D;
-    border-radius: 9px;
+    background-color: rgba(255, 69, 58, 0.14);
+    border: 1px solid rgba(255, 69, 58, 0.44);
+    border-radius: 12px;
     padding: 8px 11px;
     color: #FCA5A5;
     font-size: 11px;
@@ -175,37 +175,38 @@ GOALS_CSS = b"""/* Goals Tab Makeover */
 }
 
 .xattendo-goals-warn-card {
-    background-color: #241D0B;
-    border: 1px solid #6B531A;
-    border-radius: 9px;
+    background-color: rgba(255, 214, 10, 0.12);
+    border: 1px solid rgba(255, 214, 10, 0.38);
+    border-radius: 12px;
     padding: 8px 11px;
-    color: #FBD876;
+    color: #FFD60A;
     font-size: 11px;
     font-weight: 600;
 }
 
 .xattendo-date-chip {
     background-image: none;
-    background-color: #142036;
-    color: #E8EEF8;
-    border: 1px solid #223049;
+    background-color: rgba(255, 255, 255, 0.07);
+    color: #F5F5F7;
+    border: 1px solid rgba(255, 255, 255, 0.10);
     border-radius: 999px;
     padding: 2px 9px;
     font-size: 11px;
     font-weight: 600;
     box-shadow: none;
+    transition: border-color 160ms ease, color 160ms ease;
 }
 
 .xattendo-date-chip:hover {
-    border-color: #f85149;
-    color: #fca5a5;
+    border-color: #FF453A;
+    color: #FCA5A5;
 }
 
 .xattendo-date-add-btn {
     background-image: none;
-    background-color: #102438;
-    color: #4FB3FF;
-    border: 1px solid #2A6FA3;
+    background-color: rgba(56, 189, 248, 0.14);
+    color: #38BDF8;
+    border: 1px solid rgba(56, 189, 248, 0.40);
     border-radius: 999px;
     padding: 2px 10px;
     font-size: 11px;
@@ -214,35 +215,35 @@ GOALS_CSS = b"""/* Goals Tab Makeover */
 }
 
 .xattendo-date-add-btn:hover {
-    background-color: #16324E;
+    background-color: rgba(56, 189, 248, 0.24);
 }
 
 .xattendo-period-summary-bar {
-    background-color: #102438;
-    border: 1px solid #2A6FA3;
-    border-radius: 9px;
+    background-color: rgba(56, 189, 248, 0.12);
+    border: 1px solid rgba(56, 189, 248, 0.36);
+    border-radius: 12px;
     padding: 7px 11px;
-    color: #4FB3FF;
+    color: #38BDF8;
     font-size: 11.5px;
     font-weight: 600;
 }
 
 .xattendo-period-summary-bar.warning {
-    background-color: #241D0B;
-    border-color: #6B531A;
-    color: #FBD876;
+    background-color: rgba(255, 214, 10, 0.12);
+    border-color: rgba(255, 214, 10, 0.38);
+    color: #FFD60A;
 }
 
 .xattendo-goals-warning {
     font-size: 11px;
     font-weight: 600;
-    color: #FBD876;
+    color: #FFD60A;
 }
 
 .xattendo-flat-link {
     background-image: none;
     background-color: transparent;
-    color: #4FB3FF;
+    color: #38BDF8;
     border: none;
     padding: 2px 4px;
     font-size: 11px;
@@ -251,13 +252,13 @@ GOALS_CSS = b"""/* Goals Tab Makeover */
 }
 
 .xattendo-flat-link:hover {
-    color: #82C9FF;
+    color: #7DD3FC;
 }
 
 .xattendo-flat-muted {
     background-image: none;
     background-color: transparent;
-    color: #9AA9C0;
+    color: #8E8E93;
     border: none;
     padding: 2px 4px;
     font-size: 11px;
@@ -266,15 +267,15 @@ GOALS_CSS = b"""/* Goals Tab Makeover */
 }
 
 .xattendo-flat-muted:hover {
-    color: #E8EEF8;
+    color: #F5F5F7;
 }
 
 .xattendo-badge-x {
-    background-color: #E8EEF8;
-    color: #0B1220;
+    background-color: #F5F5F7;
+    color: #000000;
     font-weight: 900;
     font-size: 13px;
-    border-radius: 8px;
+    border-radius: 10px;
     padding: 5px 9px;
 }
 

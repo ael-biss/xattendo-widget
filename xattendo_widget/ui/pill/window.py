@@ -71,6 +71,7 @@ class PillWindow(Gtk.Window):
             Gtk.WindowType.POPUP if self._top_bar_mode else Gtk.WindowType.TOPLEVEL
         )
         super().__init__(type=win_type)
+        self._cleaned_up = False
         self.positioner = PillPositionController(self)
         self.idle_coordinator = IdleFlashCoordinator(self)
         self.scheduler = SyncUpdateScheduler(self)
@@ -86,20 +87,26 @@ class PillWindow(Gtk.Window):
 
         init_pill_state(self, initial_linked, initial_triggered_events, idle_monitor)
         build_pill_ui_and_windows(self)
-        if self._top_bar_mode:
+        if is_x11_session():
             self._x11_monitor = X11TopBarInputMonitor(
                 on_button_press=self._on_raw_button_press,
                 on_button_release=self._on_raw_button_release,
                 on_motion=self._on_raw_motion,
                 on_screensaver_changed=self._on_screensaver_changed,
                 on_activity=self._on_user_activity,
+                activity_only=not self._top_bar_mode,
+                on_disconnected=lambda: self._idle_monitor.set_raw_input_active(False),
             )
-            if not self._x11_monitor.start():
+            if self._x11_monitor.start():
+                self._idle_monitor.set_raw_input_active(True)
+            else:
                 self._x11_monitor = None
-                self.config_service.config.top_bar_mode = False
-                self.config_service.save(notify=False)
-                if self.on_top_bar_mode_changed:
-                    GLib.idle_add(self.on_top_bar_mode_changed, False)
+                self._idle_monitor.set_raw_input_active(False)
+                if self._top_bar_mode:
+                    self.config_service.config.top_bar_mode = False
+                    self.config_service.save(notify=False)
+                    if self.on_top_bar_mode_changed:
+                        GLib.idle_add(self.on_top_bar_mode_changed, False)
 
         self.show_all()
         apply_rtl_layout(
@@ -117,6 +124,7 @@ class PillWindow(Gtk.Window):
             self.local_snapshot = self.session_tracker.poll(
                 closing=False,
                 period_bounds=self._resolved_period_bounds(),
+                onboarding_completed=self.config_service.config.onboarding_completed,
             )
             self._last_poll_mono = time.monotonic()
             if self.linked_state is None:
@@ -151,10 +159,15 @@ class PillWindow(Gtk.Window):
     def _maybe_show_onboarding(self) -> bool:
         self._onboarding_timer_id = None
         if not self.config_service.config.onboarding_completed:
-            self.onboarding_win.open_guide(0)
+            cal_pending = bool(
+                self.local_snapshot and self.local_snapshot.calibration_pending
+            )
+            self.onboarding_win.open_guide(0, calibration_pending=cal_pending)
         return False
 
     def cleanup(self) -> None:
+        self._cleaned_up = True
+        self.island_animator.cleanup()
         self._stop_idle_flash()
         if self._tick_source_id is not None:
             GLib.source_remove(self._tick_source_id)
@@ -171,6 +184,7 @@ class PillWindow(Gtk.Window):
         if self._x11_monitor is not None:
             self._x11_monitor.stop()
             self._x11_monitor = None
+        self._idle_monitor.set_raw_input_active(False)
         self.update_service.stop_push_listener()
         self._idle_monitor.stop()
         if not self.simulate:
@@ -204,6 +218,30 @@ class PillWindow(Gtk.Window):
         self.config_service.save(notify=False)
         self.settings_win.sync_captured_credentials()
         self.web_login_win.clear_cookies(on_done=lambda: self.sync_accounts(force=True))
+
+    def request_recalibration(self) -> None:
+        if self.simulate:
+            return
+        self.session_tracker.request_manual_calibration()
+        self.local_snapshot = self.session_tracker.poll(
+            closing=False,
+            period_bounds=self._resolved_period_bounds(),
+            onboarding_completed=self.config_service.config.onboarding_completed,
+        )
+        self._last_poll_mono = time.monotonic()
+        self._on_tick()
+
+    def dismiss_calibration_banner(self) -> None:
+        if self.simulate:
+            return
+        self.session_tracker.dismiss_calibration_banner()
+        self.local_snapshot = self.session_tracker.poll(
+            closing=False,
+            period_bounds=self._resolved_period_bounds(),
+            onboarding_completed=self.config_service.config.onboarding_completed,
+        )
+        self._last_poll_mono = time.monotonic()
+        self._on_tick()
 
     def _schedule_account_sync(self) -> None:
         self.scheduler.schedule_account_sync()
@@ -271,6 +309,8 @@ class PillWindow(Gtk.Window):
         self.scheduler.on_startup_update_check(remote_version, download_url, _error)
 
     def _apply_pending_update(self, info: UpdateInfo) -> bool:
+        if self._cleaned_up:
+            return False
         return self.scheduler.apply_pending_update(info)
 
     def _on_config_changed(self, cfg: UserConfig) -> None:
@@ -279,8 +319,8 @@ class PillWindow(Gtk.Window):
     def _get_monitor_metrics(self) -> Tuple[Gdk.Rectangle, int]:
         return self.positioner.get_monitor_metrics()
 
-    def _top_bar_y(self, geo: Gdk.Rectangle) -> int:
-        return self.positioner.top_bar_y(geo)
+    def _top_bar_y(self) -> int:
+        return self.positioner.top_bar_y()
 
     def _move_to(self, x: int, y: int) -> None:
         self.positioner.move_to(x, y)
@@ -288,13 +328,15 @@ class PillWindow(Gtk.Window):
     def get_screen_rect(self) -> Tuple[int, int, int, int]:
         return self.positioner.get_screen_rect()
 
-    def _clamp_position(self, x: int, y: int, w: int, h: int) -> Tuple[int, int]:
-        return self.positioner.clamp_position(x, y, w, h)
+    def _clamp_position(self, x: int, y: int) -> Tuple[int, int]:
+        return self.positioner.clamp_position(x, y)
 
     def _on_size_allocate(self, _widget: Gtk.Widget, alloc: Gdk.Rectangle) -> None:
         self.positioner.on_size_allocate(_widget, alloc)
 
     def _apply_initial_position(self) -> None:
+        if self._cleaned_up:
+            return
         self.positioner.apply_initial_position()
 
     def apply_top_bar_preset(self, preset: str) -> None:
@@ -314,20 +356,22 @@ class PillWindow(Gtk.Window):
     def _set_raw_hover(self, hovering: bool) -> None:
         self.positioner.set_raw_hover(hovering)
 
-    def _on_raw_button_press(self, rx: int, ry: int, button: int) -> bool:
-        return self.positioner.on_raw_button_press(rx, ry, button)
+    def _on_raw_button_press(self, button: int, rx: int, ry: int) -> None:
+        self.positioner.on_raw_button_press(button, rx, ry)
 
-    def _finish_raw_drag(self) -> None:
-        self.positioner.finish_raw_drag()
+    def _finish_raw_drag(self, button: int) -> None:
+        self.positioner.finish_raw_drag(button)
 
-    def _on_raw_motion(self, rx: int, ry: int, state: int) -> bool:
-        return self.positioner.on_raw_motion(rx, ry, state)
+    def _on_raw_motion(self, rx: int, ry: int, state: int) -> None:
+        self.positioner.on_raw_motion(rx, ry, state)
 
-    def _on_raw_button_release(self, _rx: int, _ry: int, button: int) -> bool:
-        return self.positioner.on_raw_button_release(_rx, _ry, button)
+    def _on_raw_button_release(self, button: int, _rx: int, _ry: int) -> None:
+        self.positioner.on_raw_button_release(button, _rx, _ry)
 
     def _on_screensaver_changed(self, active: bool) -> None:
-        self._update_env_visibility()
+        GLib.idle_add(self._update_env_visibility)
+        if not active:
+            GLib.idle_add(self._on_workstation_unlocked)
 
     def _update_env_visibility(self) -> None:
         update_pill_env_visibility(self)

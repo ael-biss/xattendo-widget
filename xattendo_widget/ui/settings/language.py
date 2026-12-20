@@ -44,6 +44,8 @@ def apply_settings_language(panel, lang: str) -> None:
 
     panel.header_title_lbl.set_text(tr(norm, "widget_settings"))
     panel.header_sub_lbl.set_text(tr(norm, f"settings_sub_{panel._active_tab}"))
+    if hasattr(panel, "back_icon_btn"):
+        panel.back_icon_btn.set_tooltip_text(tr(norm, "back_to_overview"))
 
     for tid in ("general", "goals", "alerts", "about"):
         panel._tab_buttons[tid].set_label(tr(norm, f"settings_tab_{tid}"))
@@ -53,6 +55,7 @@ def apply_settings_language(panel, lang: str) -> None:
     panel.sync_now_btn.set_label(f"↻  {tr(norm, 'sync_now_btn')}")
     panel.acc_sync_title_lbl.set_text(tr(norm, "sign_in_auto_sync_label"))
     panel.web_login_btn.set_label(tr(norm, "web_login_btn"))
+    panel.recalibrate_btn.set_label(tr(norm, "recalibrate_today_btn"))
     panel.refresh_int_lbl.set_text(tr(norm, "auto_sync_every"))
     panel._repopulate_refresh_combo(norm)
     panel.acc_adv_title_lbl.set_text(tr(norm, "browser_cookies_more"))
@@ -76,6 +79,7 @@ def apply_settings_language(panel, lang: str) -> None:
     panel.topbar_mode_lbl.set_text(tr(norm, "dock_top_bar"))
     panel.pin_pos_lbl.set_text(tr(norm, "pin_position_toggle"))
     panel.show_pill_eta_lbl.set_text(tr(norm, "show_pill_eta_short"))
+    panel.show_locked_time_lbl.set_text(tr(norm, "show_locked_time_label"))
     panel.notif_lbl.set_text(tr(norm, "desktop_notifications"))
     panel.display_adv_title_lbl.set_text(tr(norm, "advanced_toggle"))
     panel.display_adv_summary_lbl.set_text(tr(norm, "display_adv_summary"))

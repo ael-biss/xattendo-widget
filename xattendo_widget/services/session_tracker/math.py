@@ -3,6 +3,34 @@
 from typing import Any, Dict, List, Optional, Tuple
 
 from xattendo_widget.models import LockPeriod, SessionRecord, WindowTotals
+from xattendo_widget.services.session_tracker.calibration import (
+    extract_baseline_excluded_ranges,
+)
+
+
+def _subtract_ranges(
+    start_ts: float, end_ts: float, excluded: List[Tuple[float, float]]
+) -> List[Tuple[float, float]]:
+    """Return sub-intervals of [start_ts, end_ts] outside all sorted excluded ranges."""
+    if end_ts <= start_ts:
+        return []
+    if not excluded:
+        return [(start_ts, end_ts)]
+    segs: List[Tuple[float, float]] = []
+    cursor = start_ts
+    for ex_s, ex_e in excluded:
+        if ex_e <= cursor:
+            continue
+        if ex_s >= end_ts:
+            break
+        if ex_s > cursor:
+            segs.append((cursor, min(ex_s, end_ts)))
+        cursor = max(cursor, ex_e)
+        if cursor >= end_ts:
+            break
+    if cursor < end_ts:
+        segs.append((cursor, end_ts))
+    return segs
 
 
 def merge_session_intervals(
@@ -82,6 +110,7 @@ def compute_window_totals(
     total_gross = 0.0
     total_locked = 0.0
     count = 0
+    excluded = extract_baseline_excluded_ranges(baselines, win_start, win_end)
 
     for key, rec in sessions.items():
         s_start = float(rec["start_ts"])
@@ -95,11 +124,18 @@ def compute_window_totals(
         if b <= a:
             continue
 
+        active_segs = _subtract_ranges(a, b, excluded)
+        if not active_segs:
+            continue
+
         count += 1
-        gross = b - a
-        locked, _, _ = normalize_and_sum_locks(rec.get("intervals", []), a, b, s_end)
-        total_gross += gross
-        total_locked += min(locked, gross)
+        for seg_a, seg_b in active_segs:
+            gross = seg_b - seg_a
+            locked, _, _ = normalize_and_sum_locks(
+                rec.get("intervals", []), seg_a, seg_b, s_end
+            )
+            total_gross += gross
+            total_locked += min(locked, gross)
 
     base_sec = 0.0
     if baselines:

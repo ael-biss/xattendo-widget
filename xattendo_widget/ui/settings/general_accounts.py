@@ -68,6 +68,11 @@ def build_accounts_section(panel) -> Gtk.Widget:
     panel.web_login_btn.connect("clicked", panel._on_web_login_clicked)
     sync_body.pack_start(panel.web_login_btn, False, False, 0)
 
+    panel.recalibrate_btn = Gtk.Button()
+    panel.recalibrate_btn.get_style_context().add_class("xattendo-btn")
+    panel.recalibrate_btn.connect("clicked", panel._on_recalibrate_clicked)
+    sync_body.pack_start(panel.recalibrate_btn, False, False, 0)
+
     int_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
     panel.refresh_int_lbl = Gtk.Label(xalign=0)
     panel.refresh_int_lbl.get_style_context().add_class("xattendo-field-label")
@@ -230,3 +235,11 @@ def on_clear_cookies_clicked(panel, _btn: Gtk.Button) -> None:
     panel.acc_synced_lbl.set_text(tr(panel._lang(), "clearing_cookies_status"))
     if panel.on_clear_cookies_and_sync is not None:
         panel.on_clear_cookies_and_sync()
+
+
+def on_recalibrate_clicked(panel, _btn: Gtk.Button) -> None:
+    panel.acc_synced_lbl.set_text(tr(panel._lang(), "recalibrate_pending_status"))
+    if panel.on_request_recalibration is not None:
+        panel.on_request_recalibration()
+    if panel.on_close_panel is not None:
+        panel.on_close_panel()

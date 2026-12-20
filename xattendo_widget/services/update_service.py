@@ -4,6 +4,7 @@ from dataclasses import dataclass
 import json
 import os
 import re
+import socket
 import sys
 import threading
 import time
@@ -14,6 +15,7 @@ import zipfile
 from typing import Callable, List, Optional, Tuple
 
 from xattendo_widget import __version__
+from xattendo_widget.services.dev_logger import log_dev_event
 from xattendo_widget.services.update_parsers import (
     UpdateInfo,
     _NoRedirectHandler,
@@ -50,6 +52,8 @@ class UpdateService:
         self._sse_lock = threading.Lock()
         self._sse_active_resp = None
         self._last_sse_check_mono: Optional[float] = None
+        self._check_lock = threading.Lock()
+        self._check_in_flight: bool = False
 
     @property
     def is_configured(self) -> bool:
@@ -70,19 +74,41 @@ class UpdateService:
         if not self.is_configured:
             on_result(None, None, "Update URL not configured")
             return
+        with self._check_lock:
+            if self._check_in_flight:
+                log_dev_event("update", "check_skipped_in_flight", {})
+                return
+            self._check_in_flight = True
 
         def worker() -> None:
+            log_dev_event("update", "check_start", {"url": self.manifest_url})
             try:
                 info = self._fetch_manifest_info()
                 if info and is_newer_version(info.version, __version__):
                     self.latest_info = info
+                    log_dev_event(
+                        "update",
+                        "check_found",
+                        {"version": info.version, "mandatory": info.mandatory},
+                    )
                     on_result(info.version, info.download_url, None)
                 else:
+                    log_dev_event(
+                        "update",
+                        "check_up_to_date",
+                        {"remote": info.version if info else None, "local": __version__},
+                    )
                     on_result(None, None, None)
             except Exception as exc:
+                log_dev_event("update", "check_error", {"error": str(exc)})
                 on_result(None, None, str(exc))
+            finally:
+                with self._check_lock:
+                    self._check_in_flight = False
 
-        threading.Thread(target=worker, daemon=True).start()
+        threading.Thread(
+            target=worker, daemon=True, name="xattendo-update-check"
+        ).start()
 
     def start_push_listener(
         self,
@@ -107,14 +133,19 @@ class UpdateService:
             return True
 
     def stop_push_listener(self) -> None:
-        """Stop the background SSE push listener and close any active stream."""
+        """Stop the background SSE push listener without cross-thread SSL close."""
         self._sse_stop.set()
         with self._sse_lock:
             resp = self._sse_active_resp
             self._sse_active_resp = None
         if resp is not None:
+            # Never call resp.close() across threads on an active SSLSocket;
+            # shutdown(SHUT_RD) safely wakes a blocked readline() so _sse_loop closes it.
             try:
-                resp.close()
+                raw_sock = getattr(getattr(resp, "fp", None), "raw", None)
+                sock = getattr(raw_sock, "_sock", None)
+                if sock is not None:
+                    sock.shutdown(socket.SHUT_RD)
             except Exception:
                 pass
 
@@ -136,6 +167,7 @@ class UpdateService:
                     },
                 )
                 resp = urllib.request.urlopen(req, timeout=65)
+                log_dev_event("update", "sse_connected", {"url": self.sse_url})
                 with self._sse_lock:
                     if self._sse_stop.is_set():
                         try:
@@ -145,8 +177,15 @@ class UpdateService:
                         break
                     self._sse_active_resp = resp
                 saw_valid = self._consume_sse_stream(resp, on_result)
-            except Exception:
-                pass
+            except Exception as exc:
+                if not self._sse_stop.is_set():
+                    log_dev_event(
+                        "update",
+                        "sse_error",
+                        {"error": str(exc), "backoff_sec": backoff},
+                        throttle_key="sse_error",
+                        min_interval_sec=30.0,
+                    )
             finally:
                 with self._sse_lock:
                     if self._sse_active_resp is resp:

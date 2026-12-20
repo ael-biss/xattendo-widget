@@ -18,6 +18,7 @@ from xattendo_widget.core.calculator import (
 )
 from xattendo_widget.i18n import tr
 from xattendo_widget.models import DailyTargetProgress, LinkedAccountsState, UserConfig
+from xattendo_widget.services.dev_logger import log_dev_event
 from xattendo_widget.services.update_service import UpdateInfo
 
 
@@ -140,6 +141,10 @@ class SyncUpdateScheduler:
         if self.pill.simulate or (self.pill._syncing and not force):
             return
         self.pill._syncing = True
+        if force:
+            self.pill._manual_sync_pulse = True
+        if hasattr(self.pill, "island_animator"):
+            self.pill.island_animator.set_syncing(True)
         self.pill._sync_gen += 1
         gen = self.pill._sync_gen
         cfg = self.pill.config_service.config
@@ -164,6 +169,11 @@ class SyncUpdateScheduler:
         if gen is not None and gen != self.pill._sync_gen:
             return False
         self.pill._syncing = False
+        if hasattr(self.pill, "island_animator"):
+            self.pill.island_animator.set_syncing(False)
+            if getattr(self.pill, "_manual_sync_pulse", False):
+                self.pill._manual_sync_pulse = False
+                self.pill.island_animator.trigger_pulse("sync", duration_ms=700)
         self.pill.linked_state = state
         if state.attendo_linked and state.current_period is not None:
             cp = state.current_period
@@ -185,13 +195,33 @@ class SyncUpdateScheduler:
                     pass
         if not self.pill.simulate:
             try:
+                self.pill.session_tracker.reconcile_calibration_with_sync(state)
                 self.pill.local_snapshot = self.pill.session_tracker.poll(
                     closing=False,
                     period_bounds=self.resolved_period_bounds(),
+                    onboarding_completed=self.pill.config_service.config.onboarding_completed,
                 )
                 self.pill._last_poll_mono = time.monotonic()
-            except Exception:
-                pass
+            except Exception as exc:
+                log_dev_event("sync", "post_sync_poll_error", {"error": str(exc)})
+        snap = self.pill.local_snapshot
+        log_dev_event(
+            "sync",
+            "accounts_synced",
+            {
+                "attendo_linked": state.attendo_linked,
+                "attendo_error": state.attendo_error,
+                "intra_linked": state.intra_linked,
+                "intra_error": state.intra_error,
+                "attendo_live_sec": state.attendo_live_seconds,
+                "attendo_rec_today_sec": state.attendo_recorded_today_seconds,
+                "intra_today_sec": state.intra_today_seconds,
+                "local_net_sec": round(snap.today.net_seconds, 1) if snap else None,
+                "local_locked_sec": round(snap.today.locked_seconds, 1) if snap else None,
+                "today_calibrated": bool(snap and snap.today_calibrated),
+                "calibration_pending": bool(snap and snap.calibration_pending),
+            },
+        )
         self.pill.settings_win.update_linked_status(state)
         self.pill._on_tick()
         return False
@@ -214,11 +244,25 @@ class SyncUpdateScheduler:
         self.trigger_update_check()
 
     def on_manual_refresh(self) -> None:
+        if self.pill.simulate and hasattr(self.pill, "island_animator"):
+            self.pill.island_animator.set_syncing(True)
+            self.pill.island_animator.trigger_pulse("sync", duration_ms=700)
+            GLib.timeout_add(
+                650,
+                lambda: (
+                    not getattr(self.pill, "_cleaned_up", False)
+                    and self.pill.island_animator.set_syncing(False),
+                    False,
+                )[1],
+            )
+            return
         self.sync_accounts(force=True)
         self.maybe_check_updates(15.0)
 
     def on_workstation_unlocked(self) -> bool:
         self.maybe_check_updates(UPDATE_UNLOCK_CHECK_COOLDOWN_SECONDS)
+        if hasattr(self.pill, "island_animator"):
+            self.pill.island_animator.trigger_pulse("unlock", duration_ms=700)
         return False
 
     def on_periodic_update_check(self) -> bool:
@@ -240,6 +284,12 @@ class SyncUpdateScheduler:
             GLib.idle_add(self.pill._apply_pending_update, info)
 
     def apply_pending_update(self, info: UpdateInfo) -> bool:
+        if getattr(self.pill, "_cleaned_up", False):
+            return False
+        if getattr(self.pill.popup_win, "_updating", False):
+            return False
+        if self.pill._pending_update == info:
+            return False
         self.pill._pending_update = info
         self.pill.popup_win.set_pending_update(info)
         self.pill.settings_win.set_available_update(info.version, info.download_url)

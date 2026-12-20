@@ -65,8 +65,7 @@ class TestUiLifecycleSmoke(unittest.TestCase):
             self.assertTrue(pill.popup_win.get_visible())
             self.assertTrue(pill.popup_win.is_force_update_active)
             self.assertEqual(pill.popup_win.stack.get_visible_child_name(), "update")
-            self.assertFalse(pill.popup_win.nav_overview_btn.get_sensitive())
-            self.assertFalse(pill.popup_win.nav_settings_btn.get_sensitive())
+            self.assertFalse(pill.popup_win.settings_icon_btn.get_sensitive())
             pill.popup_win._switch_page("overview")
             self.assertEqual(pill.popup_win.stack.get_visible_child_name(), "update")
             self.assertTrue(pill.pill.get_style_context().has_class("update-required"))
@@ -77,7 +76,7 @@ class TestUiLifecycleSmoke(unittest.TestCase):
             )
             pill._apply_pending_update(opt_info)
             self.assertFalse(pill.popup_win.is_force_update_active)
-            self.assertTrue(pill.popup_win.nav_overview_btn.get_sensitive())
+            self.assertTrue(pill.popup_win.settings_icon_btn.get_sensitive())
             self.assertTrue(pill.popup_win.update_banner_box.get_visible())
         finally:
             if ctrl_upd.pill is not None:

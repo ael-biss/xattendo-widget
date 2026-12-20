@@ -47,6 +47,7 @@ class SettingsPanel(Gtk.Box):
         is_child_modal_open: Optional[Callable[[], bool]] = None,
         on_open_guide: Optional[Callable[[], None]] = None,
         on_clear_cookies_and_sync: Optional[Callable[[], None]] = None,
+        on_request_recalibration: Optional[Callable[[], None]] = None,
         on_preview_idle_overlay: Optional[
             Callable[[str, float, int, float, float], None]
         ] = None,
@@ -69,6 +70,7 @@ class SettingsPanel(Gtk.Box):
         self._is_child_modal_open = is_child_modal_open
         self.on_open_guide = on_open_guide
         self.on_clear_cookies_and_sync = on_clear_cookies_and_sync
+        self.on_request_recalibration = on_request_recalibration
         self.on_preview_idle_overlay = on_preview_idle_overlay
         self.on_test_sound = on_test_sound
         self.on_close_panel = on_close_panel
@@ -363,6 +365,9 @@ class SettingsPanel(Gtk.Box):
 
     def _on_clear_cookies_clicked(self, _btn: Gtk.Button) -> None:
         general_accounts.on_clear_cookies_clicked(self, _btn)
+
+    def _on_recalibrate_clicked(self, _btn: Gtk.Button) -> None:
+        general_accounts.on_recalibrate_clicked(self, _btn)
 
     def sync_captured_credentials(self) -> None:
         """Kept as a no-op hook for PillWindow credential capture callbacks."""
