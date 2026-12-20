@@ -296,15 +296,20 @@ def render_attendo_card(popup) -> None:
             hrs_txt = tr(lang, "off_day_badge")
             status_txt = tr(lang, "day_tile_off")
         elif hrs is None:
-            hrs_txt = "0h"
+            hrs_txt = tr(lang, "dash")
             status_txt = tr(lang, "hover_day_upcoming")
         else:
-            hrs_txt = format_compact_hours(max(0.0, float(hrs)) * 3600.0)
+            hrs_val = max(0.0, float(hrs))
+            hrs_txt = (
+                "0h"
+                if hrs_val < (1.0 / 60.0)
+                else format_compact_hours(hrs_val * 3600.0)
+            )
             if slot.get("is_today"):
                 status_txt = tr(lang, "hover_day_today")
             elif slot.get("counted"):
                 status_txt = tr(lang, "hover_day_counted")
-            elif hrs < 0.05:
+            elif hrs_val < 0.05:
                 status_txt = tr(lang, "hover_day_no_log")
             else:
                 status_txt = tr(lang, "status_not_counted")
@@ -316,7 +321,7 @@ def render_attendo_card(popup) -> None:
             tr(
                 lang,
                 "hover_day_summary_fmt",
-                day=slot.get("label", ""),
+                day=slot.get("hover_label") or slot.get("label", ""),
                 hours=hrs_txt,
                 status=status_txt,
             )

@@ -5,7 +5,7 @@ import gi
 gi.require_version("Gtk", "3.0")
 from gi.repository import Gtk
 
-from xattendo_widget import __version__
+from xattendo_widget import __version__, is_dev_version
 from xattendo_widget.constants import ATTENDO_LOGIN_URL
 from xattendo_widget.ui.ring_widget import CountedDaysBar, HeaderIcon, HoverProgressBar
 
@@ -30,13 +30,23 @@ def build_popup_chrome(popup) -> None:
     header.pack_start(badge_42, False, False, 0)
 
     title_col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
+    title_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
     popup.title_lbl = Gtk.Label(xalign=0)
     popup.title_lbl.get_style_context().add_class("xattendo-title")
+    title_row.pack_start(popup.title_lbl, False, False, 0)
+    popup.dev_badge = None
+    if is_dev_version(__version__):
+        popup.dev_badge = Gtk.Label(label="DEV")
+        popup.dev_badge.set_direction(Gtk.TextDirection.LTR)
+        popup.dev_badge.set_valign(Gtk.Align.CENTER)
+        popup.dev_badge.set_tooltip_text(f"v{__version__}")
+        popup.dev_badge.get_style_context().add_class("xattendo-dev-badge")
+        title_row.pack_start(popup.dev_badge, False, False, 0)
 
     popup.sub_lbl = Gtk.Label(label="—", xalign=0)
     popup.sub_lbl.set_direction(Gtk.TextDirection.LTR)
     popup.sub_lbl.get_style_context().add_class("xattendo-subtitle")
-    title_col.pack_start(popup.title_lbl, False, False, 0)
+    title_col.pack_start(title_row, False, False, 0)
     title_col.pack_start(popup.sub_lbl, False, False, 0)
     header.pack_start(title_col, True, True, 0)
 

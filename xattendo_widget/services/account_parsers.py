@@ -193,11 +193,9 @@ def parse_attendo_profile_html(
             "Previous period", last_start, last_end, last_total, last_days
         )
         if t_iso > last_end:
-            next_start = datetime.date.fromisoformat(last_end) + datetime.timedelta(
-                days=1
-            )
-            while next_start + datetime.timedelta(days=6) < today_date:
-                next_start += datetime.timedelta(days=7)
+            # A new Attendo period starts on the first active day after the previous 7/7
+            # period closed (not necessarily last_end + 1 if the student stayed home).
+            next_start = today_date
             next_end = next_start + datetime.timedelta(days=6)
             current = AttendancePeriod(
                 "Current period",

@@ -12,7 +12,7 @@ class TestUiPopupSmoke(unittest.TestCase):
         if not os.environ.get("DISPLAY"):
             self.skipTest("No DISPLAY available")
         from run import AppController
-        from xattendo_widget import __version__
+        from xattendo_widget import __version__, is_dev_version
         from xattendo_widget.ui.styles import install_css
 
         install_css()
@@ -36,6 +36,14 @@ class TestUiPopupSmoke(unittest.TestCase):
                 cfg.show_locked_time = True
                 pill._on_tick()
                 self.assertFalse(hasattr(pill.popup_win, "version_lbl"))
+                if is_dev_version(__version__):
+                    self.assertIsNotNone(pill.dev_badge)
+                    self.assertEqual(pill.dev_badge.get_text(), "DEV")
+                    self.assertIsNotNone(pill.popup_win.dev_badge)
+                    self.assertEqual(pill.popup_win.dev_badge.get_text(), "DEV")
+                else:
+                    self.assertIsNone(pill.dev_badge)
+                    self.assertIsNone(pill.popup_win.dev_badge)
                 self.assertNotIn("c21", pill.popup_win.sub_lbl.get_text())
                 self.assertIsInstance(pill.popup_win.pin_icon, HeaderIcon)
                 self.assertIsInstance(pill.popup_win.refresh_icon, HeaderIcon)
@@ -116,6 +124,73 @@ class TestUiPopupSmoke(unittest.TestCase):
                     self.assertTrue(pill.popup_win.attendo_days_lbl.get_visible())
                     self.assertIn("6h", pill.popup_win.attendo_days_lbl.get_text())
                     pill.popup_win.days_bar.set_hovered_index(None)
+
+                    # Gapped Attendo period (Dec 11-13, skip 14-18, Dec 19 0h counted, today Dec 20)
+                    import datetime
+                    from xattendo_widget.models import (
+                        AttendanceDay,
+                        AttendancePeriod,
+                        LinkedAccountsState,
+                    )
+
+                    orig_local = pill.local_snapshot
+                    orig_linked = pill.linked_state
+                    try:
+                        dec20_ts = datetime.datetime(
+                            2026, 12, 20, 15, 0, tzinfo=datetime.timezone.utc
+                        ).timestamp()
+                        gap_local = type(orig_local)(
+                            now_ts=dec20_ts,
+                            current_session=orig_local.current_session,
+                            today=orig_local.today,
+                            period_start="2026-12-11",
+                            period_end="2026-12-19",
+                            period=orig_local.period,
+                            week=orig_local.week,
+                            month=orig_local.month,
+                            today_locks=orig_local.today_locks,
+                            recent_sessions=orig_local.recent_sessions,
+                        )
+                        gap_linked = LinkedAccountsState(
+                            attendo_linked=True,
+                            intra_linked=True,
+                            login="msbayihi",
+                            target_hours=30.0,
+                            current_period=AttendancePeriod(
+                                "Current period",
+                                "2026-12-11",
+                                "2026-12-19",
+                                14.6,
+                                [
+                                    AttendanceDay("2026-12-11", 4.12, True),
+                                    AttendanceDay("2026-12-12", 9.05, True),
+                                    AttendanceDay("2026-12-13", 1.40, True),
+                                    AttendanceDay("2026-12-19", 0.0, True),
+                                ],
+                            ),
+                        )
+                        pill.popup_win.update_content(gap_local, gap_linked)
+                        self.assertEqual(
+                            pill.popup_win.days_bar._day_labels,
+                            ["Fri", "Sat", "Sun", "Sat", "Sun", "D6", "D7"],
+                        )
+                        self.assertEqual(pill.popup_win.days_bar._current_day, 5)
+                        pill.popup_win.days_bar.set_hovered_index(3)
+                        pill.popup_win._render_attendo_card()
+                        self.assertIn(
+                            "Sat, Dec 19", pill.popup_win.attendo_days_lbl.get_text()
+                        )
+                        self.assertIn(
+                            "0h", pill.popup_win.attendo_days_lbl.get_text()
+                        )
+                        pill.popup_win.days_bar.set_hovered_index(5)
+                        pill.popup_win._render_attendo_card()
+                        self.assertIn(
+                            "D6", pill.popup_win.attendo_days_lbl.get_text()
+                        )
+                        pill.popup_win.days_bar.set_hovered_index(None)
+                    finally:
+                        pill.popup_win.update_content(orig_local, orig_linked)
 
                     # Disabling show_locked_time hides the locked badge on Today card
                     cfg.show_locked_time = False

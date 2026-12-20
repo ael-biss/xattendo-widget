@@ -278,4 +278,22 @@ window.xattendo-window {
     color: #30D158;
 }
 
+.xattendo-pill-dev {
+    font-family: "JetBrains Mono", "Ubuntu Mono", "DejaVu Sans Mono", monospace;
+    font-weight: 800;
+    font-size: 8.5px;
+    letter-spacing: 0.6px;
+    color: #FFB340;
+    background-color: rgba(255, 159, 10, 0.18);
+    border: 1px solid rgba(255, 159, 10, 0.48);
+    border-radius: 999px;
+    padding: 0px 5px;
+    margin-left: 2px;
+}
+
+.xattendo-pill.top-bar-mode .xattendo-pill-dev {
+    font-size: 8px;
+    padding: 0px 4px;
+}
+
 """

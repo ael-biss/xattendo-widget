@@ -15,6 +15,7 @@ from xattendo_widget.core.formatting import campus_now, campus_zone
 from xattendo_widget.models import (
     AttendanceDay,
     AttendancePeriod,
+    AttendoBarSlot,
     GoalProgress,
     LinkedAccountsState,
     LocalTrackerSnapshot,
@@ -312,3 +313,165 @@ def compute_current_period_day(
         )[0]
     current_day = max(1, min(total_days, (today_date - p_start).days + 1))
     return (current_day, total_days, False)
+
+
+def build_attendo_day_slots(
+    local: Optional[LocalTrackerSnapshot],
+    linked: Optional[LinkedAccountsState],
+    today_net_sec: float,
+    today_done: bool,
+    today_date: datetime.date,
+    period_start: str = "",
+    off_weekdays: Iterable[int] = (),
+    skipped_dates: Iterable[str] = (),
+    unskipped_dates: Iterable[str] = (),
+) -> Tuple[List[AttendoBarSlot], int]:
+    """Build the 7 counted-day bar slots and 1-based current slot index.
+
+    When Attendo is linked, slots follow real counted days (`counted=True`) in
+    chronological order (even across multi-day gaps), followed by today's slot
+    with today's real weekday, followed by generic open future slots (`weekday=None`).
+    Past uncounted (bonus) days stay outside the 7 counted-day bars.
+    """
+    from xattendo_widget.core.scheduling import is_date_skipped
+
+    t_iso = today_date.isoformat()
+    today_net_h = max(0.0, float(today_net_sec)) / 3600.0
+
+    if linked and linked.attendo_linked:
+        cp = linked.current_period
+        past_by_date = {}
+        today_attendo_hours = 0.0
+        today_counted_in_attendo = False
+        if cp is not None and cp.days:
+            for d in cp.days:
+                if not d.date:
+                    continue
+                d_iso = d.date[:10]
+                if d_iso < t_iso and d.counted:
+                    past_by_date[d_iso] = float(d.hours)
+                elif d_iso == t_iso:
+                    today_attendo_hours += float(d.hours)
+                    if d.counted:
+                        today_counted_in_attendo = True
+
+        past_counted = sorted(past_by_date.items())[:7]
+        slots: List[AttendoBarSlot] = []
+        for d_iso, hrs in past_counted:
+            d_obj = _parse_iso_date_prefix(d_iso)
+            slots.append(
+                AttendoBarSlot(
+                    slot_index=len(slots),
+                    date=d_iso,
+                    weekday=d_obj.weekday() if d_obj is not None else None,
+                    hours=hrs,
+                    counted=True,
+                    is_today=False,
+                    is_future=False,
+                    is_off=False,
+                )
+            )
+
+        if len(slots) < 7:
+            today_is_off = (
+                False
+                if today_counted_in_attendo
+                else is_date_skipped(
+                    today_date, off_weekdays, skipped_dates, unskipped_dates
+                )
+            )
+            today_hrs = max(
+                today_net_h,
+                float(linked.attendo_recorded_today_seconds or 0.0) / 3600.0,
+                today_attendo_hours,
+            )
+            today_is_counted = bool(
+                (today_done and not today_is_off) or today_counted_in_attendo
+            )
+            current_day = len(slots) + 1
+            slots.append(
+                AttendoBarSlot(
+                    slot_index=len(slots),
+                    date=t_iso,
+                    weekday=today_date.weekday(),
+                    hours=today_hrs,
+                    counted=today_is_counted,
+                    is_today=True,
+                    is_future=False,
+                    is_off=today_is_off,
+                )
+            )
+        else:
+            current_day = 7
+
+        while len(slots) < 7:
+            future_offset = len(slots) - len(past_counted)
+            proj_date = today_date + datetime.timedelta(days=future_offset)
+            future_is_off = is_date_skipped(
+                proj_date, off_weekdays, skipped_dates, unskipped_dates
+            )
+            slots.append(
+                AttendoBarSlot(
+                    slot_index=len(slots),
+                    date="",
+                    weekday=None,
+                    hours=None,
+                    counted=False,
+                    is_today=False,
+                    is_future=True,
+                    is_off=future_is_off,
+                )
+            )
+
+        return (slots, current_day)
+
+    # Unlinked fallback: 7 consecutive calendar days starting at period_start
+    start_date = _parse_iso_date_prefix(period_start)
+    if start_date is None and local is not None:
+        start_date = _parse_iso_date_prefix(local.period_start)
+    if start_date is None:
+        start_date = attendo_period_bounds(
+            campus_now(datetime.datetime.combine(today_date, datetime.time(12, 0)))
+        )[0]
+
+    slots = []
+    current_day = max(1, min(7, (today_date - start_date).days + 1))
+    for i in range(7):
+        slot_date = start_date + datetime.timedelta(days=i)
+        slot_iso = slot_date.isoformat()
+        is_today = slot_date == today_date
+        is_future = slot_date > today_date
+        is_off = is_date_skipped(
+            slot_date, off_weekdays, skipped_dates, unskipped_dates
+        )
+        if is_today:
+            hrs: Optional[float] = today_net_h
+            is_cnt = bool(today_done and not is_off)
+            current_day = i + 1
+        elif (
+            not is_future
+            and linked is not None
+            and linked.intra_daily
+            and slot_iso in linked.intra_daily
+        ):
+            hrs = float(linked.intra_daily[slot_iso]) / 3600.0
+            is_cnt = False
+        elif is_future:
+            hrs = None
+            is_cnt = False
+        else:
+            hrs = 0.0
+            is_cnt = False
+        slots.append(
+            AttendoBarSlot(
+                slot_index=i,
+                date=slot_iso,
+                weekday=slot_date.weekday(),
+                hours=hrs,
+                counted=is_cnt,
+                is_today=is_today,
+                is_future=is_future,
+                is_off=is_off,
+            )
+        )
+    return (slots, current_day)

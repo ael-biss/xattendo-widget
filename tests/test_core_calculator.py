@@ -6,6 +6,7 @@ from unittest.mock import patch
 
 from xattendo_widget.core.calculator import (
     attendo_period_bounds,
+    build_attendo_day_slots,
     build_day_active_segments,
     build_simulated_local_and_linked,
     calculate_daily_average_target,
@@ -309,3 +310,88 @@ class TestCoreCalculator(unittest.TestCase):
         self.assertEqual(
             clip_and_merge_intervals([(90, 150), (140, 220)], 100, 200), [(100, 200)]
         )
+
+    def test_build_attendo_day_slots_with_gaps_and_uncounted_bonus_days(self):
+        # Exact Dec 11-13 + skip Dec 14-18 + Dec 19 (0h, counted) + Dec 20 (today) case
+        # Plus an uncounted bonus day (Dec 16, 2h, counted=False) that must stay outside the 7 bars
+        local, _ = build_simulated_local_and_linked("unlinked")
+        linked = LinkedAccountsState(
+            attendo_linked=True,
+            target_hours=30.0,
+            current_period=AttendancePeriod(
+                label="Current period",
+                start="2026-12-11",
+                end="2026-12-19",
+                total=16.6,
+                days=[
+                    AttendanceDay("2026-12-11", 4.12, True),  # Fri
+                    AttendanceDay("2026-12-12", 9.05, True),  # Sat
+                    AttendanceDay("2026-12-13", 1.40, True),  # Sun
+                    AttendanceDay("2026-12-16", 2.00, False),  # Wed (uncounted bonus day)
+                    AttendanceDay("2026-12-19", 0.0, True),  # Sat (meals only, 0h counted)
+                ],
+            ),
+        )
+        slots, cur_day = build_attendo_day_slots(
+            local=local,
+            linked=linked,
+            today_net_sec=5 * 3600 + 13 * 60,
+            today_done=True,
+            today_date=datetime.date(2026, 12, 20),  # Sun
+        )
+        self.assertEqual(len(slots), 7)
+        self.assertEqual(cur_day, 5)
+        # Real weekdays: Fri(4), Sat(5), Sun(6), Sat(5), Sun(6), None(D6), None(D7)
+        self.assertEqual([s.weekday for s in slots], [4, 5, 6, 5, 6, None, None])
+        self.assertEqual(
+            [s.date for s in slots],
+            [
+                "2026-12-11",
+                "2026-12-12",
+                "2026-12-13",
+                "2026-12-19",
+                "2026-12-20",
+                "",
+                "",
+            ],
+        )
+        self.assertEqual(
+            [s.counted for s in slots], [True, True, True, True, True, False, False]
+        )
+        self.assertEqual(
+            [s.is_today for s in slots],
+            [False, False, False, False, True, False, False],
+        )
+        self.assertEqual(
+            [s.is_future for s in slots],
+            [False, False, False, False, False, True, True],
+        )
+        self.assertAlmostEqual(slots[3].hours, 0.0, places=2)
+        self.assertAlmostEqual(slots[4].hours, 5.217, places=2)
+        self.assertIsNone(slots[5].hours)
+        self.assertIsNone(slots[6].hours)
+
+        # Fresh Day 1 synthesized period (empty days) -> Today in slot 0, D2..D7 open
+        linked_day1 = LinkedAccountsState(
+            attendo_linked=True,
+            target_hours=30.0,
+            current_period=AttendancePeriod(
+                label="Current period",
+                start="2026-12-20",
+                end="2026-12-26",
+                total=0.0,
+                days=[],
+            ),
+        )
+        slots_d1, cur_d1 = build_attendo_day_slots(
+            local=local,
+            linked=linked_day1,
+            today_net_sec=1800.0,
+            today_done=False,
+            today_date=datetime.date(2026, 12, 20),
+        )
+        self.assertEqual(cur_d1, 1)
+        self.assertEqual([s.weekday for s in slots_d1], [6, None, None, None, None, None, None])
+        self.assertEqual(slots_d1[0].date, "2026-12-20")
+        self.assertTrue(slots_d1[0].is_today)
+        self.assertIsNone(slots_d1[1].hours)

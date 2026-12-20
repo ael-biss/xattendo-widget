@@ -109,10 +109,13 @@ class PillWindow(Gtk.Window):
                         GLib.idle_add(self.on_top_bar_mode_changed, False)
 
         self.show_all()
+        pill_ltr = [self.time_lbl, self.eta_lbl]
+        if getattr(self, "dev_badge", None) is not None:
+            pill_ltr.append(self.dev_badge)
         apply_rtl_layout(
             self,
             is_rtl(self.config_service.config.language),
-            ltr_widgets=(self.time_lbl, self.eta_lbl),
+            ltr_widgets=tuple(pill_ltr),
         )
         GLib.idle_add(self._apply_initial_position)
 

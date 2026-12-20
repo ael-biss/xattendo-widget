@@ -106,3 +106,15 @@ def format_short_date(dt: Union[datetime.datetime, datetime.date], lang: str) ->
     if norm == "fr":
         return f"{FR_WEEKDAYS[wd]} {dt.day} {FR_MONTHS[mo]}"
     return f"{EN_WEEKDAYS[wd]}, {EN_MONTHS[mo][:3]} {dt.day}"
+
+
+def format_compact_date(dt: Union[datetime.datetime, datetime.date], lang: str) -> str:
+    norm = normalize_lang(lang)
+    wd = dt.weekday()
+    mo = dt.month - 1
+    if norm == "ar":
+        ar_short = ("إثن", "ثلا", "أرب", "خمي", "جمع", "سبت", "أحد")
+        return f"{ar_short[wd]} {dt.day} {AR_MONTHS[mo]}"
+    if norm == "fr":
+        return f"{FR_WEEKDAYS[wd][:3]} {dt.day} {FR_MONTHS[mo][:3]}."
+    return f"{EN_WEEKDAYS[wd][:3]}, {EN_MONTHS[mo][:3]} {dt.day}"

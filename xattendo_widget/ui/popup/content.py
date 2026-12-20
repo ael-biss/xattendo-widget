@@ -5,19 +5,18 @@ from typing import Optional
 
 from xattendo_widget import __version__
 from xattendo_widget.core.calculator import (
+    build_attendo_day_slots,
     calculate_daily_average_target,
     campus_now,
-    campus_today,
     compute_current_period_day,
     compute_effective_today_metrics,
-    compute_period_skipped_indices,
     format_compact_hours,
     format_hm,
     format_hms,
     merge_period_progress,
     resolve_effective_period_target,
 )
-from xattendo_widget.i18n import format_short_date, is_rtl, tr
+from xattendo_widget.i18n import format_compact_date, format_short_date, is_rtl, tr
 from xattendo_widget.models import LinkedAccountsState, LocalTrackerSnapshot
 from xattendo_widget.ui.popup.cards import (
     render_attendo_card,
@@ -42,6 +41,8 @@ def apply_popup_language(popup, lang: str) -> None:
         popup.days_bar,
         popup.update_req_ver_pill,
     ]
+    if getattr(popup, "dev_badge", None) is not None:
+        ltr_list.append(popup.dev_badge)
     if popup.settings_panel is not None:
         ltr_list.append(popup.settings_panel)
     apply_rtl_layout(
@@ -153,12 +154,12 @@ def update_popup_content(
         date_daily_targets=cfg.date_daily_targets,
         unskipped_dates=cfg.unskipped_dates,
     )
-    day_num, total_days, today_counted = compute_current_period_day(local, linked)
-    popup.today_date_lbl.set_text(
-        format_short_date(
-            campus_now(datetime.datetime.fromtimestamp(local.now_ts)), lang
-        )
+    today_dt = campus_now(datetime.datetime.fromtimestamp(local.now_ts))
+    today_date = today_dt.date()
+    day_num, total_days, today_counted = compute_current_period_day(
+        local, linked, today_iso=today_date.isoformat()
     )
+    popup.today_date_lbl.set_text(format_short_date(today_dt, lang))
     popup.today_day_pill.set_text(
         tr(lang, "day_of_period_pill", day=day_num, total=total_days)
     )
@@ -203,74 +204,50 @@ def update_popup_content(
         complete=bool(p_hours >= target_h or left_h <= 0.0),
     )
 
-    # 1337 Attendo · this week
-    skipped_indices = compute_period_skipped_indices(
-        p_start,
+    # 1337 Attendo · current period (7 counted-day slots, never fixed calendar weeks)
+    bar_slots, bar_cur_day = build_attendo_day_slots(
+        local,
+        linked,
+        today_net,
+        today_done=bool(daily.done and not daily.is_off_day),
+        today_date=today_date,
+        period_start=p_start,
         off_weekdays=cfg.off_weekdays,
         skipped_dates=cfg.skipped_dates,
         unskipped_dates=cfg.unskipped_dates,
     )
-    start_date: Optional[datetime.date] = None
-    if p_start and len(p_start) >= 10:
-        try:
-            start_date = datetime.date.fromisoformat(p_start[:10])
-        except ValueError:
-            start_date = None
-    start_wd = start_date.weekday() if start_date is not None else 0
-    day_labels = [tr(lang, f"wd_short_{(start_wd + i) % 7}") for i in range(7)]
-
-    today_date = campus_now(datetime.datetime.fromtimestamp(local.now_ts)).date()
-    attendo_days_by_iso = {}
-    if linked and linked.attendo_linked and linked.current_period:
-        for d in linked.current_period.days:
-            if d.date:
-                attendo_days_by_iso[d.date[:10]] = d
-
+    skipped_indices = {s.slot_index for s in bar_slots if s.is_off}
+    day_labels = []
     day_hours = []
     day_counted_flags = []
     day_slot_meta = []
-    for i in range(7):
-        slot_date = (
-            (start_date + datetime.timedelta(days=i))
-            if start_date is not None
-            else None
+    for slot in bar_slots:
+        label = (
+            tr(lang, f"wd_short_{slot.weekday}")
+            if slot.weekday is not None
+            else tr(lang, "day_slot_short_fmt", day=slot.slot_index + 1)
         )
-        slot_iso = slot_date.isoformat() if slot_date is not None else ""
-        is_today_slot = (i == day_num - 1) or (
-            slot_date is not None and slot_date == today_date
-        )
-        is_future_slot = (
-            slot_date is not None and slot_date > today_date
-            if start_date is not None
-            else (i > day_num - 1)
-        )
-        rec = attendo_days_by_iso.get(slot_iso)
-        if is_today_slot:
-            hrs = today_net / 3600.0
-            is_cnt = bool((daily.done and not daily.is_off_day) or today_counted or (rec and rec.counted))
-        elif rec is not None:
-            hrs = float(rec.hours)
-            is_cnt = bool(rec.counted)
-        elif not is_future_slot and linked and linked.intra_daily and slot_iso in linked.intra_daily:
-            hrs = float(linked.intra_daily[slot_iso]) / 3600.0
-            is_cnt = False
-        elif is_future_slot:
-            hrs = None
-            is_cnt = False
-        else:
-            hrs = 0.0
-            is_cnt = False
-        day_hours.append(hrs)
-        day_counted_flags.append(is_cnt)
+        hover_label = label
+        if slot.date:
+            try:
+                hover_label = format_compact_date(
+                    datetime.date.fromisoformat(slot.date), lang
+                )
+            except ValueError:
+                hover_label = label
+        day_labels.append(label)
+        day_hours.append(slot.hours)
+        day_counted_flags.append(slot.counted)
         day_slot_meta.append(
             {
-                "label": day_labels[i],
-                "date": slot_iso,
-                "hours": hrs,
-                "counted": is_cnt,
-                "is_today": is_today_slot,
-                "is_future": is_future_slot,
-                "is_off": i in skipped_indices,
+                "label": label,
+                "hover_label": hover_label,
+                "date": slot.date,
+                "hours": slot.hours,
+                "counted": slot.counted,
+                "is_today": slot.is_today,
+                "is_future": slot.is_future,
+                "is_off": slot.is_off,
             }
         )
 
@@ -284,7 +261,7 @@ def update_popup_content(
         popup.days_bar.set_days(
             counted_days,
             7,
-            current_day=day_num,
+            current_day=bar_cur_day,
             today_done=bool((daily.done and not daily.is_off_day) or today_counted),
             skipped_indices=skipped_indices,
             day_labels=day_labels,
@@ -297,7 +274,7 @@ def update_popup_content(
         popup.days_bar.set_days(
             0,
             7,
-            current_day=day_num,
+            current_day=bar_cur_day,
             today_done=bool(daily.done and not daily.is_off_day),
             skipped_indices=skipped_indices,
             day_labels=day_labels,
@@ -310,7 +287,7 @@ def update_popup_content(
         popup.days_bar.set_days(
             0,
             7,
-            current_day=day_num,
+            current_day=bar_cur_day,
             today_done=bool(daily.done and not daily.is_off_day),
             skipped_indices=skipped_indices,
             day_labels=day_labels,

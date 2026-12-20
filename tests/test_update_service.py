@@ -26,7 +26,12 @@ from xattendo_widget.services.update_service import (
 class TestUpdateService(unittest.TestCase):
     def test_update_semver_and_simulations(self):
         self.assertEqual(parse_semver("v1.2.3"), (1, 2, 3))
+        self.assertEqual(parse_semver("v1.4.1-dev.1"), (1, 4, 1))
         self.assertTrue(is_newer_version("v1.0.1", "1.0.0"))
+        self.assertFalse(is_newer_version("v1.4.0", "1.4.1-dev.1"))
+        self.assertTrue(is_newer_version("v1.4.1", "1.4.1-dev.1"))
+        self.assertFalse(is_newer_version("v1.4.1-dev.1", "1.4.1"))
+        self.assertTrue(is_newer_version("v1.4.1-dev.2", "1.4.1-dev.1"))
 
         gh_mand = parse_update_manifest(
             {

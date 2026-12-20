@@ -14,6 +14,7 @@ from xattendo_widget.core.goals_planner import compute_period_goals_plan
 from xattendo_widget.core.period import (
     _parse_iso_date_prefix,
     attendo_period_bounds,
+    build_attendo_day_slots,
     calculate_expected_recorded_hours,
     calculate_goal_progress,
     clip_and_merge_intervals,
@@ -48,6 +49,7 @@ __all__ = [
     "format_eta_clock",
     "attendo_period_bounds",
     "_parse_iso_date_prefix",
+    "build_attendo_day_slots",
     "resolve_period_bounds",
     "calculate_goal_progress",
     "calculate_expected_recorded_hours",

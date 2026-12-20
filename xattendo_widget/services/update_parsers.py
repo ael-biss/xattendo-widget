@@ -10,20 +10,48 @@ import urllib.request
 from xattendo_widget import __version__
 
 
-_SEMVER_RE = re.compile(r"^v?\d+(?:\.\d+)+$", re.IGNORECASE)
+_SEMVER_RE = re.compile(r"^v?\d+(?:\.\d+)+(?:-[0-9A-Za-z.-]+)?$", re.IGNORECASE)
+
+
+def _split_semver(version_str: str) -> Tuple[Tuple[int, ...], str]:
+    cleaned = (version_str or "").strip().lstrip("vV")
+    core_str, _, pre_str = cleaned.partition("-")
+    parts = []
+    for token in core_str.split("."):
+        digits = "".join(ch for ch in token if ch.isdigit())
+        parts.append(int(digits) if digits else 0)
+    return (tuple(parts) or (0,), pre_str.strip().lower())
 
 
 def parse_semver(version_str: str) -> Tuple[int, ...]:
-    cleaned = (version_str or "").strip().lstrip("vV")
-    parts = []
-    for token in cleaned.split("."):
-        digits = "".join(ch for ch in token if ch.isdigit())
-        parts.append(int(digits) if digits else 0)
-    return tuple(parts) or (0,)
+    return _split_semver(version_str)[0]
+
+
+def _prerelease_key(pre_str: str) -> Tuple[Tuple[int, object], ...]:
+    if not pre_str:
+        return ()
+    out = []
+    for tok in pre_str.split("."):
+        if tok.isdigit():
+            out.append((0, int(tok)))
+        else:
+            out.append((1, tok))
+    return tuple(out)
 
 
 def is_newer_version(remote: str, local: str = __version__) -> bool:
-    return parse_semver(remote) > parse_semver(local)
+    r_core, r_pre = _split_semver(remote)
+    l_core, l_pre = _split_semver(local)
+    if r_core != l_core:
+        return r_core > l_core
+    # Same numeric core: stable (no prerelease) is newer than any prerelease
+    if not r_pre and not l_pre:
+        return False
+    if not r_pre and l_pre:
+        return True
+    if r_pre and not l_pre:
+        return False
+    return _prerelease_key(r_pre) > _prerelease_key(l_pre)
 
 
 @dataclass(frozen=True)

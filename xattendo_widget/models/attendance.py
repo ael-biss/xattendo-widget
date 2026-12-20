@@ -86,6 +86,18 @@ class BonusDayEntry:
 
 
 @dataclass(frozen=True)
+class AttendoBarSlot:
+    slot_index: int
+    date: str
+    weekday: Optional[int]
+    hours: Optional[float]
+    counted: bool
+    is_today: bool
+    is_future: bool
+    is_off: bool
+
+
+@dataclass(frozen=True)
 class PeriodDaySlot:
     slot_index: int
     date: str

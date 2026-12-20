@@ -13,6 +13,7 @@ from xattendo_widget.i18n.runtime import (
     FR_MONTHS,
     FR_WEEKDAYS,
     SUPPORTED_LANGUAGES,
+    format_compact_date,
     format_date,
     format_short_date,
     is_rtl,
@@ -43,6 +44,7 @@ __all__ = [
     "normalize_lang",
     "is_rtl",
     "tr",
+    "format_compact_date",
     "format_date",
     "format_short_date",
 ]

@@ -20,6 +20,7 @@ from xattendo_widget.ui.idle_overlay import IdleFlashOverlay
 from xattendo_widget.ui.pill.island_animator import PillIslandAnimator
 from xattendo_widget.ui.pill.scheduler import NotificationEvaluator
 
+from xattendo_widget import __version__, is_dev_version
 from xattendo_widget.constants import APP_NAME, DEFAULT_SOUND_PRESET
 from xattendo_widget.i18n import is_rtl, tr
 from xattendo_widget.ui.history_window import HistoryWindow
@@ -172,6 +173,15 @@ def build_pill_ui_and_windows(pill) -> None:
     pill.eta_lbl.set_no_show_all(True)
     pill._eta_revealer.add(pill.eta_lbl)
     pill.pill.pack_start(pill._eta_revealer, False, False, 0)
+
+    pill.dev_badge = None
+    if is_dev_version(__version__):
+        pill.dev_badge = Gtk.Label(label="DEV")
+        pill.dev_badge.set_direction(Gtk.TextDirection.LTR)
+        pill.dev_badge.set_valign(Gtk.Align.CENTER)
+        pill.dev_badge.set_tooltip_text(f"v{__version__}")
+        pill.dev_badge.get_style_context().add_class("xattendo-pill-dev")
+        pill.pill.pack_start(pill.dev_badge, False, False, 0)
 
     pill.web_login_win = WebLoginWindow(
         config_service=pill.config_service,

@@ -75,6 +75,18 @@ POPUP_CSS = b"""/* Dynamic Island Expanded Shell & Card Surfaces */
     padding: 1px 7px;
 }
 
+.xattendo-dev-badge {
+    font-family: "JetBrains Mono", "Ubuntu Mono", "DejaVu Sans Mono", monospace;
+    font-size: 9px;
+    font-weight: 800;
+    letter-spacing: 0.7px;
+    color: #FFB340;
+    background-color: rgba(255, 159, 10, 0.16);
+    border: 1px solid rgba(255, 159, 10, 0.45);
+    border-radius: 999px;
+    padding: 1px 6px;
+}
+
 .xattendo-subtitle {
     font-family: "JetBrains Mono", "Ubuntu Mono", "DejaVu Sans Mono", monospace;
     font-size: 11px;

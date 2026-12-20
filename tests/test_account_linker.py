@@ -133,6 +133,16 @@ class TestAccountLinker(unittest.TestCase):
         self.assertIsNotNone(parsed_day1.previous)
         self.assertEqual(parsed_day1.previous.start, "2026-11-21")
 
+        # 2b. Completed 7/7 period with multi-day absence -> new period starts on today (first active day)
+        parsed_after_gap = parse_attendo_profile_html(
+            html_completed, today_iso="2026-12-03"
+        )
+        self.assertIsNotNone(parsed_after_gap.current)
+        self.assertEqual(parsed_after_gap.current.start, "2026-12-03")
+        self.assertEqual(parsed_after_gap.current.end, "2026-12-09")
+        self.assertEqual(parsed_after_gap.current.days, [])
+        self.assertEqual(parsed_after_gap.current.total, 0.0)
+
         # 3. Completed 7/7 period where today IS Day 7 -> retains as current
         parsed_day7 = parse_attendo_profile_html(html_completed, today_iso="2026-11-27")
         self.assertIsNotNone(parsed_day7.current)
